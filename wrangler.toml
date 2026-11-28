@@ -6,6 +6,10 @@ compatibility_date = "2026-11-21"
 ALLOWED_ORIGINS = "https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
+# Read-only daily review queue. Does not approve or modify knowledge.
+[triggers]
+crons = ["0 0 * * *"]
+
 # Health data must not be sent to the PortWay SI worker.
 
 [ai]
