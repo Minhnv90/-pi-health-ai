@@ -21,7 +21,7 @@ test('teacher validates grade, subject, question',()=>{
 test('MCP denies invalid token, origin and mutations; filters records',async()=>{
  const env={MCP_READ_TOKEN:'test-only',ALLOWED_ORIGINS:'https://example.com',KNOWLEDGE_DB:{}};
  const req=(method,token='test-only',origin='https://example.com',params={})=>new Request('https://example.com/mcp',{method:'POST',headers:{Authorization:'Bearer '+token,Origin:origin},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
- const search=async()=>[{approval_status:'approved',source_url:'https://example.com',title:'public'},{approval_status:'pending',source_url:'https://example.com',title:'private'}];
+ const search=async()=>[{approval_status:'approved',source_url:'https://example.com',title:'public',body:'Public body'},{approval_status:'pending',source_url:'https://example.com',title:'private',body:'Private body'}];
  assert.equal((await knowledgeMcp(req('ping','wrong'),env,search)).status,401);
  assert.equal((await knowledgeMcp(req('ping','test-only','https://bad.example'),env,search)).status,403);
  assert.equal((await (await knowledgeMcp(req('tools/call','test-only','https://example.com',{name:'delete',arguments:{query:'x'}}),env,search)).json()).error.code,-32602);
