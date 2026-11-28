@@ -110,7 +110,7 @@ async function handleKnowledge(request, env, headers, url) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(reviewDueKnowledge(env).then(result => console.log('Health knowledge review due count:',result.due)));
+    ctx.waitUntil(reviewDueKnowledge(env).then(result => console.log('Health knowledge review due count:', result.due)).catch(error => console.error('Health knowledge review queue unavailable:', error?.message || 'unknown error')));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
