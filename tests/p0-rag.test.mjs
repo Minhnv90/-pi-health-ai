@@ -16,3 +16,39 @@ test("approved RAG reaches AI, draft excluded, citations distinguished", async (
   assert.equal(data.knowledge_count,1);
   assert.equal(data.knowledge_sources[0].cited,true);
 });
+
+test("Vietnamese decomposed search matches approved evidence, not private drafts", async () => {
+  // Exercise the actual query under SQLite semantics, with no external binding or data.
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(await readFile(new URL("../migrations/0001_knowledge.sql", import.meta.url), "utf8"));
+    const insert = db.prepare("INSERT INTO health_knowledge(id,title,body,approval_status,source_url) VALUES (?,?,?,?,?)");
+    insert.run("approved-control", "Sức khỏe minh họa", "SYNTHETIC_APPROVED", "approved", "https://example.test/approved");
+    insert.run("review-only", "Sức khỏe minh họa", "SYNTHETIC_UNREVIEWED", "needs_review", "https://example.test/review");
+    insert.run("draft-only", "Sức khỏe minh họa", "SYNTHETIC_DRAFT", "draft", "https://example.test/draft");
+    insert.run("insecure", "Sức khỏe minh họa", "SYNTHETIC_INSECURE", "approved", "http://example.test/insecure");
+    insert.run("empty-body", "Sức khỏe minh họa", "  ", "approved", "https://example.test/empty");
+    const env = {
+      ALLOWED_ORIGINS: "https://example.test",
+      KNOWLEDGE_DB: {
+        prepare(sql) {
+          return { bind(...args) { return { async all() { return { results: db.prepare(sql).all(...args) }; } }; } };
+        },
+      },
+    };
+    const request = (query) => new Request("https://worker.test/api/knowledge/search", {
+      method: "POST",
+      headers: { Origin: "https://example.test", "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    for (const query of ["sức khỏe", "SỨC KHỎE".normalize("NFD")]) {
+      const res = await worker.fetch(request(query), env);
+      assert.equal(res.status, 200);
+      const payload = await res.json();
+      assert.deepEqual(payload.records.map((record) => record.id), ["approved-control"], query);
+    }
+  } finally {
+    db.close();
+  }
+});

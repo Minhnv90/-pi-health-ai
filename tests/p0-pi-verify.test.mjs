@@ -23,3 +23,70 @@ test("Pi verification contract",async()=>{
  }
  }finally{globalThis.fetch=original;}
 });
+test("Pi rejects explicit credential denial and keeps upstream outage distinct", async () => {
+  const original = globalThis.fetch;
+  const token = "Bearer synthetic-test-token";
+  try {
+    for (const [upstreamStatus, status, code] of [
+      [401, 401, "PI_AUTH_REJECTED"],
+      [403, 401, "PI_AUTH_REJECTED"],
+      [302, 502, "PI_UPSTREAM_UNAVAILABLE"],
+      [429, 502, "PI_UPSTREAM_UNAVAILABLE"],
+      [500, 502, "PI_UPSTREAM_UNAVAILABLE"],
+      [503, 502, "PI_UPSTREAM_UNAVAILABLE"],
+    ]) {
+      let requests = 0;
+      globalThis.fetch = async (destination, options) => {
+        requests++;
+        assert.equal(destination, "https://api.minepi.com/v2/me");
+        assert.equal(options.redirect, "manual");
+        assert.equal(options.headers.Authorization, token);
+        return new Response('{"uid":"never-trust-error-payload"}', {
+          status: upstreamStatus,
+          headers: upstreamStatus === 302 ? { Location: "https://example.invalid/never-follow" } : {},
+        });
+      };
+      const res = await worker.fetch(new Request("https://worker.test/api/pi/verify", {
+        method: "POST",
+        headers: { Authorization: token, Origin: "https://example.test" },
+      }), { ALLOWED_ORIGINS: "https://example.test" });
+      assert.equal(res.status, status);
+      assert.equal(requests, 1);
+      const body = await res.json();
+      assert.equal(body.code, code);
+      assert.equal(body.verified, undefined);
+      assert.equal(body.user, undefined);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Memory does not use KV or follow redirects from Pi identity", async () => {
+  const original = globalThis.fetch;
+  let requests = 0;
+  let accesses = 0;
+  const token = "Bearer synthetic-test-token";
+  try {
+    globalThis.fetch = async (destination, options) => {
+      requests++;
+      assert.equal(destination, "https://api.minepi.com/v2/me");
+      assert.equal(options.redirect, "manual");
+      assert.equal(options.headers.Authorization, token);
+      return new Response('{"uid":"must-not-read"}', {
+        status: 302, headers: { Location: "https://example.invalid/never-follow" },
+      });
+    };
+    const recordAccess = async () => { accesses++; throw new Error("Unexpected KV access"); };
+    const res = await worker.fetch(new Request("https://worker.test/api/memory", {
+      method: "POST",
+      headers: { Authorization: token, Origin: "https://example.test", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "read", consent: true }),
+    }), { ALLOWED_ORIGINS: "https://example.test", MEMORY_KV: { get: recordAccess, put: recordAccess, delete: recordAccess } });
+    assert.equal(res.status, 502);
+    assert.equal(requests, 1);
+    assert.equal(accesses, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

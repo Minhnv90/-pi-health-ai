@@ -1,7 +1,7 @@
 import { reviewDueKnowledge } from "./modules/knowledge-cron.mjs";
 import { preferenceMemory, memoryContext } from "./modules/memory.mjs";
 import { knowledgeMcp } from "./modules/knowledge-mcp.mjs";
-import { teacherPrompt } from "./modules/teacher.mjs";
+import { teacherPrompt, sameDenominatorHint } from "./modules/teacher.mjs";
 // Examples illustrate boundaries; they do not replace clinician judgment.
 const RESPONSE_EXAMPLES = `
 Examples (fictional, do not quote them unless relevant):
@@ -60,7 +60,7 @@ const APPROVAL_STATES = ["draft","needs_review","approved","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 async function searchKnowledge(env, question, limit = 5) {
   if (!env.KNOWLEDGE_DB) return [];
-  const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
+  const terms = [...new Set((question.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
   const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND source_url LIKE 'https://%' AND trim(body) <> '' AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
@@ -168,8 +168,9 @@ export default {
       if(!env.MEMORY_KV)return Response.json({error:"Memory unavailable"},{status:503,headers:h});
       let uid;
       try {
-        const p=await fetch("https://api.minepi.com/v2/me",{headers:{Authorization:authorization,Accept:"application/json"},signal:AbortSignal.timeout(10000),redirect:"error"});
-        if(!p.ok)return Response.json({error:"Authentication failed"},{status:401,headers:h});
+        const p=await fetch("https://api.minepi.com/v2/me",{headers:{Authorization:authorization,Accept:"application/json"},signal:AbortSignal.timeout(10000),redirect:"manual"});
+        if(p.status===401||p.status===403)return Response.json({error:"Authentication failed"},{status:401,headers:h});
+        if(!p.ok)return Response.json({error:"Identity service unavailable"},{status:502,headers:h});
         const data=await p.json();uid=(data.user||data).uid;
         if(typeof uid!=="string"||!uid||uid.length>256)return Response.json({error:"Invalid identity"},{status:401,headers:h});
       }catch{return Response.json({error:"Identity service unavailable"},{status:502,headers:h});}
@@ -183,8 +184,10 @@ export default {
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20) return Response.json({ error: "Pi access token is required." }, { status: 401, headers });
       try {
-        const piResponse = await fetch("https://api.minepi.com/v2/me", { headers: { "Authorization": authorization, "Accept": "application/json" }, signal: AbortSignal.timeout(10000), redirect: "error" });
-        if (!piResponse.ok) return Response.json({ error: "Pi authentication could not be verified.", code: "PI_AUTH_REJECTED" }, { status: 401, headers });
+        // Workers supports manual redirects; never forward the Pi bearer elsewhere.
+        const piResponse = await fetch("https://api.minepi.com/v2/me", { headers: { "Authorization": authorization, "Accept": "application/json" }, signal: AbortSignal.timeout(10000), redirect: "manual" });
+        if (piResponse.status === 401 || piResponse.status === 403) return Response.json({ error: "Pi authentication could not be verified.", code: "PI_AUTH_REJECTED" }, { status: 401, headers });
+        if (!piResponse.ok) return Response.json({ error: "Pi Platform API is unavailable.", code: "PI_UPSTREAM_UNAVAILABLE" }, { status: 502, headers });
         const payload = await piResponse.json();
         const user = payload?.user || payload;
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response.", code: "PI_INVALID_IDENTITY" }, { status: 502, headers });
@@ -192,13 +195,15 @@ export default {
       } catch { return Response.json({ error: "Could not reach Pi Platform API.", code: "PI_UPSTREAM_UNAVAILABLE" }, { status: 502, headers }); }
     }
     if (url.pathname === "/api/teacher" && request.method === "POST") {
-      if (typeof env.AI?.run !== "function" || !env.AI_MODEL) return Response.json({error:"AI service is not configured.",code:"AI_CONFIG_MISSING"},{status:503,headers});
       let body, messages;
       try {
         body = await request.json(); if (!body || typeof body !== "object" || Array.isArray(body)) throw new TypeError("Expected JSON object");
         if (body?.consent !== true) return Response.json({error:"Explicit consent is required."},{status:400,headers});
         messages = teacherPrompt(body);
       } catch { return Response.json({error:"Invalid Teacher input."},{status:400,headers}); }
+      const localHint = sameDenominatorHint(body);
+      if (localHint) return Response.json({answer:localHint,mode:"guided_local",disclaimer:"Gợi ý luyện tập theo quy tắc toán học, không phải phản hồi AI."},{headers});
+      if (typeof env.AI?.run !== "function" || !env.AI_MODEL) return Response.json({error:"AI service is not configured.",code:"AI_CONFIG_MISSING"},{status:503,headers});
       try {
         let timer;
         const data = await Promise.race([
