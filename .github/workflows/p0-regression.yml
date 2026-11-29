@@ -1,5 +1,8 @@
 name: P0 regression
 on:
+  push:
+    branches:
+      - fix/p0-health-rag-20261125
   pull_request:
   workflow_dispatch:
 permissions:
