@@ -34,8 +34,7 @@ function matchHealthReferences(question) {
     return query.some((_, start) => start + tokens.length <= query.length &&
       tokens.every((token, index) => {
         const actual = query[start + index];
-        const unaccented = foldHealthReferenceToken(actual);
-        return actual === token || (actual === unaccented && unaccented === foldHealthReferenceToken(token));
+        return foldHealthReferenceToken(actual) === foldHealthReferenceToken(token);
       }));
   }));
 }
