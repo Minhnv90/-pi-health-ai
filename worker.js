@@ -24,15 +24,14 @@ function splitHealthReferenceText(text) {
 function foldHealthReferenceToken(token) {
   return token.normalize("NFD").replace(/\p{M}+/gu, "").replace(/đ/g, "d");
 }
-function matchHealthReferences(question) {
+function matchHealthReferences(question, cards = HEALTH_REFERENCE_CARDS) {
   const query = splitHealthReferenceText(question);
-  return HEALTH_REFERENCE_CARDS.filter(card => card.terms.some(term => {
+  return cards.filter(card => card.terms.some(term => {
     const tokens = splitHealthReferenceText(term);
     return query.some((_, start) => start + tokens.length <= query.length &&
       tokens.every((token, index) => {
         const actual = query[start + index];
-        const unaccented = foldHealthReferenceToken(actual);
-        return actual === token || (actual === unaccented && unaccented === foldHealthReferenceToken(token));
+        return foldHealthReferenceToken(actual) === foldHealthReferenceToken(token);
       }));
   }));
 }
