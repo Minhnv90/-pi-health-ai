@@ -29,3 +29,15 @@ test("HEALTH SI does not invent a reference for an unrelated question", () => {
   const refs = matchHealthReferences("cach do nhip tim khi chay bo");
   assert.deepEqual(refs, []);
 });
+
+test("HEALTH SI folds accented question against an unaccented source term", () => {
+  const synthetic = [{ id: "synthetic", terms: ["cach do huyet ap"] }];
+  const refs = matchHealthReferences("Cách đo huyết áp", synthetic);
+  assert.deepEqual(refs.map(ref => ref.id), ["synthetic"]);
+});
+
+test("HEALTH SI folds unaccented question against an accented source term", () => {
+  const synthetic = [{ id: "synthetic", terms: ["cách đo huyết áp"] }];
+  const refs = matchHealthReferences("cach do huyet ap", synthetic);
+  assert.deepEqual(refs.map(ref => ref.id), ["synthetic"]);
+});
