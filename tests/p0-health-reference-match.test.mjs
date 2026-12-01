@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const workerPath = new URL("../worker.js", import.meta.url);
+const workerSource = (await readFile(workerPath, "utf8")).replace(
+  /(["'])(\.\/modules\/[^"']+)\1/g,
+  (_, quote, relative) => quote + new URL("../" + relative.slice(2), import.meta.url).href + quote
+);
+const workerModule = await import("data:text/javascript;base64," + Buffer.from(workerSource).toString("base64"));
+const matchHealthReferences = workerModule.matchHealthReferences;
+
+test("HEALTH SI blood-pressure reference matches Vietnamese with accents", () => {
+  const refs = matchHealthReferences("Cách đo huyết áp tại nhà");
+  assert.deepEqual(refs.map(ref => ref.id), ["bp"]);
+});
+
+test("HEALTH SI blood-pressure reference matches Vietnamese without accents", () => {
+  const refs = matchHealthReferences("cach do huyet ap tai nha");
+  assert.deepEqual(refs.map(ref => ref.id), ["bp"]);
+});
+
+test("HEALTH SI matches the English reference term", () => {
+  const refs = matchHealthReferences("blood pressure measurement");
+  assert.deepEqual(refs.map(ref => ref.id), ["bp"]);
+});
+
+test("HEALTH SI does not invent a reference for an unrelated question", () => {
+  const refs = matchHealthReferences("cach do nhip tim khi chay bo");
+  assert.deepEqual(refs, []);
+});
