@@ -1,0 +1,40 @@
+{
+  "id": "vn-education-data-policy-20261201",
+  "reviewed_at": "2026-12-01",
+  "approval_status": "needs_review",
+  "rag_enabled": false,
+  "language": "vi",
+  "sources": [
+    "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/trang-11.htm",
+    "https://vanban.chinhphu.vn/?classid=0&docid=219964&pageid=27160"
+  ],
+  "records": [
+    {
+      "id": "vn-decision-1965-qd-ttg",
+      "jurisdiction": "VN",
+      "title": "Quyết định 1965/QĐ-TTg — Đề án Hệ thống học liệu số quốc gia đối với giáo dục phổ thông",
+      "published_at": "2026-10-12",
+      "source": "Government Gazette",
+      "source_url": "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/trang-11.htm",
+      "status": "verified_primary_metadata",
+      "claim": "Công báo ghi nhận Quyết định 1965/QĐ-TTg phê duyệt Đề án Hệ thống học liệu số quốc gia đối với giáo dục phổ thông; ban hành và hiệu lực 12/10/2026.",
+      "product_use": "HEALTH SI AI Teacher có thể theo dõi chính sách và phát triển học liệu có nguồn, có kiểm soát quyền sử dụng.",
+      "unknowns": "Cần đọc toàn văn để xác định nội dung, cơ quan thực hiện, lộ trình và phạm vi; không coi văn bản là giấy phép sao chép học liệu."
+    },
+    {
+      "id": "vn-decree-386-2026-health-data-context",
+      "jurisdiction": "VN",
+      "title": "Nghị định 386/2026/NĐ-CP — chính sách đổi mới và khai thác dữ liệu (watch)",
+      "published_at": "2026-10-12",
+      "updated": "2026-12-01",
+      "source": "Government legal portal",
+      "source_url": "https://vanban.chinhphu.vn/?classid=0&docid=219964&pageid=27160",
+      "status": "verified_primary_metadata",
+      "claim": "Nghị định quy định cơ chế phát triển hoạt động sáng tạo, khai thác dữ liệu quốc gia và hoạt động tại trung tâm dữ liệu quốc gia; hiệu lực 01/12/2026.",
+      "product_use": "Chỉ theo dõi chính sách. Không suy luận quyền truy cập, chia sẻ, xử lý hay ưu đãi đối với dữ liệu sức khỏe cá nhân.",
+      "unknowns": "Cần xem toàn văn và xác định quy định nào có thể áp dụng cho sản phẩm HEALTH SI."
+    }
+  ],
+  "review_due_at": "2026-12-08",
+  "notes": "Education/health information is informational. Keep user health records separate from public policy knowledge. Draft only; no ingestion into live database, no RAG activation until reviewed."
+}
