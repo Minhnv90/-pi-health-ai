@@ -1,4 +1,4 @@
-name = "pi-health-ai"
+name = "pi-health-ai-staging"
 main = "worker.js"
 compatibility_date = "2026-11-21"
 
@@ -6,7 +6,12 @@ compatibility_date = "2026-11-21"
 ALLOWED_ORIGINS = "https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
-# Health data must not be sent to the PortWay SI worker.
-
+# Health data must remain isolated from PortWay SI.
 [ai]
 binding = "AI"
+
+# Dedicated isolated Health SI staging database.
+[[d1_databases]]
+binding = "KNOWLEDGE_DB"
+database_name = "health-si-staging"
+database_id = "2b945c69-09da-4e6c-a6ad-d4814b485d3f"
