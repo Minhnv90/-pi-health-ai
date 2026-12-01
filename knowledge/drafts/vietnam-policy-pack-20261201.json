@@ -1,0 +1,159 @@
+{
+  "pack_id": "vn_policy_watch_2026-12-01_v1",
+  "created_at": "2026-12-01",
+  "language": "vi",
+  "schema_version": "1.0",
+  "rag_enabled": false,
+  "approval_status": "needs_review",
+  "review_required": true,
+  "review_notes": "Metadata nguồn chính thức đã xác minh; cần đọc toàn văn để kiểm tra điều khoản, phạm vi áp dụng và các unknown trước khi phê duyệt RAG.",
+  "records": [
+    {
+      "id": "vn-law-23-2026-qh16",
+      "instrument": "Luật 23/2026/QH16",
+      "title": "Sửa đổi, bổ sung một số điều của Luật Ngân hàng Nhà nước Việt Nam, Luật Phòng, chống rửa tiền và Luật Các tổ chức tín dụng",
+      "issuer": "Quốc hội",
+      "issued": "2026-08-24",
+      "effective": "2026-12-01",
+      "url": "https://vanban.chinhphu.vn/?docid=219491&pageid=27160",
+      "status": "VERIFIED",
+      "verified": [
+        "Số hiệu, tên văn bản, cơ quan ban hành, ngày ban hành, ngày hiệu lực được xác nhận từ trang văn bản Chính phủ."
+      ],
+      "inference": [
+        "Có thể liên quan theo dõi chính sách ngân hàng, AML và hoạt động tài chính số; cần đọc điều khoản cụ thể trước khi kết luận áp dụng cho một sản phẩm."
+      ],
+      "unknown": [
+        "Tác động chi tiết tới từng mô hình tài sản mã hóa, ví, thanh toán hoặc dự án cụ thể chưa được phân tích toàn văn trong gói này."
+      ],
+      "tags_portway": [
+        "vietnam_policy",
+        "banking",
+        "aml",
+        "financial_regulation",
+        "digital_assets_watch"
+      ],
+      "tags_health": [
+        "policy_watch",
+        "privacy_governance",
+        "not_health_data_authorization"
+      ]
+    },
+    {
+      "id": "vn-decree-386-2026",
+      "instrument": "Nghị định 386/2026/NĐ-CP",
+      "title": "Cơ chế đột phá phát triển cho hoạt động sáng tạo, khai thác dữ liệu quốc gia; hoạt động tại Trung tâm Sáng tạo, khai thác dữ liệu thuộc Trung tâm dữ liệu quốc gia",
+      "issuer": "Chính phủ",
+      "issued": "2026-10-12",
+      "effective": "2026-12-01",
+      "url": "https://vanban.chinhphu.vn/?classid=1&docid=219964&pageid=27160",
+      "status": "VERIFIED",
+      "verified": [
+        "Số hiệu, tên, ngày ban hành và ngày hiệu lực được xác nhận từ trang văn bản Chính phủ."
+      ],
+      "inference": [
+        "Theo dõi cơ chế dữ liệu và đổi mới dữ liệu có thể hữu ích cho PORTWAY SI về chính sách dữ liệu."
+      ],
+      "unknown": [
+        "Không xác lập quyền truy cập, tái sử dụng, chia sẻ hoặc khai thác dữ liệu cá nhân/sức khỏe của HEALTH SI; phải xem điều kiện pháp lý, quyền, mục đích và văn bản liên quan."
+      ],
+      "tags_portway": [
+        "vietnam_policy",
+        "national_data",
+        "data_innovation",
+        "data_governance",
+        "portway_research"
+      ],
+      "tags_health": [
+        "policy_watch",
+        "data_governance",
+        "health_data_privacy",
+        "no_access_authorization"
+      ]
+    },
+    {
+      "id": "vn-circular-165-2026-btc",
+      "instrument": "Thông tư 165/2026/TT-BTC",
+      "title": "Hướng dẫn một số nội dung về chế độ báo cáo, công bố thông tin trên thị trường tài sản mã hóa",
+      "issuer": "Bộ Tài chính",
+      "issued": "2026-10-31",
+      "effective": "2026-12-18",
+      "url": "https://congbao.chinhphu.vn/van-ban/thong-tu-so-165-2026-tt-btc-470920/70208.htm",
+      "status": "VERIFIED",
+      "verified": [
+        "Số hiệu, tiêu đề, ngày ban hành, ngày hiệu lực được xác nhận từ Công báo Chính phủ."
+      ],
+      "inference": [
+        "Theo dõi yêu cầu báo cáo/công bố thông tin của thị trường tài sản mã hóa; không suy diễn đây là sự chấp thuận cho bất kỳ dự án hoặc token nào."
+      ],
+      "unknown": [
+        "Các trường dữ liệu, đối tượng áp dụng, biểu mẫu, tần suất và nghĩa vụ cụ thể cần rà soát toàn văn."
+      ],
+      "tags_portway": [
+        "crypto_asset_market",
+        "disclosure",
+        "reporting",
+        "vietnam_finance",
+        "regulatory_monitoring"
+      ],
+      "tags_health": []
+    },
+    {
+      "id": "vn-decision-1965-2026",
+      "instrument": "Quyết định 1965/QĐ-TTg",
+      "title": "Phê duyệt Đề án Hệ thống học liệu số quốc gia đối với giáo dục phổ thông",
+      "issuer": "Thủ tướng Chính phủ",
+      "issued": "2026-10-12",
+      "effective": null,
+      "url": "https://vanban.chinhphu.vn/?classid=0&docid=219949&pageid=27160",
+      "status": "VERIFIED",
+      "verified": [
+        "Số hiệu, tiêu đề, cơ quan ban hành và ngày ban hành xác nhận từ trang văn bản Chính phủ."
+      ],
+      "inference": [
+        "Có thể dùng làm policy-watch/context cho HEALTH SI về học liệu số phổ thông; không tự chứng minh nội dung chương trình, tiêu chuẩn API, quyền sử dụng hay lịch triển khai."
+      ],
+      "unknown": [
+        "Ngày hiệu lực và các chỉ tiêu/tiến độ triển khai chưa được xác minh trong gói này; cần đọc PDF toàn văn."
+      ],
+      "tags_portway": [],
+      "tags_health": [
+        "education",
+        "digital_learning_resources",
+        "national_policy",
+        "curriculum_context",
+        "policy_watch"
+      ]
+    },
+    {
+      "id": "vn-data-policy-health-scope-note",
+      "instrument": "Phạm vi diễn giải Nghị định 386 đối với HEALTH SI",
+      "title": "Ghi chú giới hạn diễn giải: chính sách dữ liệu không đồng nghĩa quyền khai thác dữ liệu sức khỏe",
+      "issuer": "PORTWAY SI / HEALTH SI research note",
+      "issued": "2026-12-01",
+      "effective": null,
+      "url": "https://vanban.chinhphu.vn/?classid=1&docid=219964&pageid=27160",
+      "status": "INFERENCE",
+      "verified": [
+        "Nghị định 386 là văn bản về cơ chế sáng tạo và khai thác dữ liệu quốc gia và tại trung tâm nêu trong văn bản."
+      ],
+      "inference": [
+        "Không diễn giải Nghị định 386 là cấp phép chung cho HEALTH SI truy cập/khai thác dữ liệu sức khỏe cá nhân."
+      ],
+      "unknown": [
+        "Phân tích pháp lý đầy đủ về dữ liệu sức khỏe, dữ liệu cá nhân, đồng ý, bảo mật, quyền truy cập và lưu trữ cần được thực hiện riêng theo văn bản áp dụng."
+      ],
+      "tags_portway": [
+        "interpretation_guardrail",
+        "data_rights"
+      ],
+      "tags_health": [
+        "privacy_guardrail",
+        "health_data",
+        "consent",
+        "access_control",
+        "no_legal_authorization"
+      ]
+    }
+  ]
+}
