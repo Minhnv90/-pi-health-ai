@@ -1,0 +1,26 @@
+name: HEALTH SI staging policy tests
+on:
+  push:
+    branches: [staging/si-handover]
+    paths:
+      - 'tests/**'
+      - 'scripts/validate-health-policy-pack.mjs'
+      - 'knowledge/drafts/health-vietnam-policy-pack-20261201.json'
+      - '.github/workflows/staging-policy-tests.yml'
+  workflow_dispatch:
+jobs:
+  policy-pack-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: staging/si-handover
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run policy pack tests
+        run: node --test tests/health-policy-pack.test.mjs
+      - name: Validate review-only pack
+        run: node scripts/validate-health-policy-pack.mjs knowledge/drafts/health-vietnam-policy-pack-20261201.json --sql-out /tmp/health-review-only.sql
+      - name: Ensure generated SQL cannot approve records
+        run: grep -q "approval_status='needs_review'" /tmp/health-review-only.sql
