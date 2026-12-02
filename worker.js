@@ -24,16 +24,34 @@ function splitHealthReferenceText(text) {
 function foldHealthReferenceToken(token) {
   return token.normalize("NFD").replace(/\p{M}+/gu, "").replace(/đ/g, "d");
 }
+function hasVietnameseMarks(token) {
+  return /\p{M}/u.test(token.normalize("NFD")) || token.includes("đ");
+}
+function phraseMatches(query, tokens, compare) {
+  if (!tokens.length || tokens.length > query.length) return false;
+  return query.some((_, start) => start + tokens.length <= query.length &&
+    tokens.every((token, index) => compare(query[start + index], token)));
+}
 function matchHealthReferences(question, cards = HEALTH_REFERENCE_CARDS) {
   const query = splitHealthReferenceText(question);
-  return cards.filter(card => card.terms.some(term => {
+  if (!query.length) return [];
+  const exact = cards.filter(card => card.terms.some(term => {
     const tokens = splitHealthReferenceText(term);
-    return query.some((_, start) => start + tokens.length <= query.length &&
-      tokens.every((token, index) => {
-        const actual = query[start + index];
-        return foldHealthReferenceToken(actual) === foldHealthReferenceToken(token);
-      }));
+    return phraseMatches(query, tokens, (actual, expected) => actual === expected);
   }));
+  if (exact.length) return exact;
+
+  const queryHasMarks = query.some(hasVietnameseMarks);
+  const folded = cards.filter(card => card.terms.some(term => {
+    const tokens = splitHealthReferenceText(term);
+    if (queryHasMarks && tokens.some(hasVietnameseMarks)) return false;
+    return phraseMatches(query, tokens, (actual, expected) =>
+      foldHealthReferenceToken(actual) === foldHealthReferenceToken(expected));
+  }));
+  // An unaccented query may correspond to several different Vietnamese words.
+  // If it resolves to multiple cards, abstain instead of selecting a possibly wrong topic.
+  if (!queryHasMarks && folded.length !== 1) return [];
+  return folded;
 }
 const cors = (request, env) => {
   const origin = request.headers.get("Origin") || "";
