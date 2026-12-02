@@ -1,29 +1,26 @@
 # HEALTH SI — Claude Skills Library
 
-This repository owns this Skills library. It is intentionally self-contained; do not import instructions, data, paths, credentials or runtime assumptions from the other SI repository.
+This library belongs only to HEALTH SI. It is self-contained; do not import PORTWAY SI data, configuration, credentials, paths or runtime assumptions.
 
 ## Skills
-- `regression-testing`
-- `code-review`
-- `cloudflare-worker-audit`
-- `security-and-privacy-audit`
-- `d1-kv-memory-validation`
-- `rag-knowledge-verification`
-- `release-acceptance`
-- `staging-deployment`
-- `health-safety-review`
-- `pi-sdk-integration`
+- regression-testing
+- code-review
+- cloudflare-worker-audit
+- security-and-privacy-audit
+- d1-kv-memory-validation
+- rag-knowledge-verification
+- release-acceptance
+- staging-deployment
+- pi-sdk-integration
 
-## Safety contract (PROTECTED)
+## PROTECTED
 - Work only in this repository and explicitly authorized staging branch.
-- Owner alone authorizes merges to `main` and production deployments.
-- No production data, secret values, real personal/health data, or cross-product access.
-- No changes to code, workflows, infrastructure, access, CORS, D1/KV or secrets unless separately authorized.
-- Unknown or untested behavior is `PENDING`; absent capability is `NOT IMPLEMENTED`.
-- A passing mock or fixture is not live staging acceptance.
+- Owner alone authorizes merges to main and production deployments.
+- Never expose secret values or use real health/personal data in fixtures.
+- No cross-product access or data sharing with PORTWAY SI.
+- No application code, infrastructure, CORS, D1/KV, secrets or deployment changes without separate owner approval.
+- Unknown/unverified behavior is PENDING; absent capability is NOT IMPLEMENTED.
+- Mock/fixture success is not live staging acceptance.
 
 ## Verification
-Use synthetic fixtures only. Record exact command, commit SHA, result, test count and evidence. Never claim a test ran unless it did.
-
-## Versioning
-Each Skill carries its own version and changelog. Library-level changes are recorded in `CHANGELOG.md`.
+Record exact command, commit SHA, result, counts and evidence. Never claim a test ran unless it did.
