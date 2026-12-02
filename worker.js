@@ -44,7 +44,10 @@ function matchHealthReferences(question, cards = HEALTH_REFERENCE_CARDS) {
   const queryHasMarks = query.some(hasVietnameseMarks);
   const folded = cards.filter(card => card.terms.some(term => {
     const tokens = splitHealthReferenceText(term);
-    if (queryHasMarks && tokens.some(hasVietnameseMarks)) return false;
+    // Accent folding is one-way only: an accented query may match a deliberately
+    // unaccented source alias. Never infer an accented Vietnamese word from an
+    // unaccented query because distinct words can collapse to the same token.
+    if (tokens.some(hasVietnameseMarks)) return false;
     return phraseMatches(query, tokens, (actual, expected) =>
       foldHealthReferenceToken(actual) === foldHealthReferenceToken(expected));
   }));
