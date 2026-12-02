@@ -15,9 +15,9 @@ test("HEALTH SI blood-pressure reference matches Vietnamese with accents", () =>
   assert.deepEqual(refs.map(ref => ref.id), ["bp"]);
 });
 
-test("HEALTH SI blood-pressure reference matches Vietnamese without accents", () => {
+test("HEALTH SI abstains on unaccented Vietnamese when only accented source terms exist", () => {
   const refs = matchHealthReferences("cach do huyet ap tai nha");
-  assert.deepEqual(refs.map(ref => ref.id), ["bp"]);
+  assert.deepEqual(refs, []);
 });
 
 test("HEALTH SI matches the English reference term", () => {
@@ -36,10 +36,10 @@ test("HEALTH SI folds accented question against an unaccented source term", () =
   assert.deepEqual(refs.map(ref => ref.id), ["synthetic"]);
 });
 
-test("HEALTH SI folds unaccented question against an accented source term", () => {
+test("HEALTH SI never folds unaccented Vietnamese into an accented source term", () => {
   const synthetic = [{ id: "synthetic", terms: ["cách đo huyết áp"] }];
   const refs = matchHealthReferences("cach do huyet ap", synthetic);
-  assert.deepEqual(refs.map(ref => ref.id), ["synthetic"]);
+  assert.deepEqual(refs, []);
 });
 
 test("HEALTH SI does not confuse distinct accented Vietnamese words", () => {
