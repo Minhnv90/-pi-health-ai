@@ -1,0 +1,720 @@
+{
+  "exported_at": "2026-12-02T10:47:00+07:00",
+  "note": "GitHub REST commits API snapshot for HEALTH SI PR #19 head; author metadata reflects Git commit metadata, not AI authorship.",
+  "repository": "Minhnv90/-pi-health-ai",
+  "head_sha": "1e68fcfbeaddfd0a74e86c381001035de760cda4",
+  "api_url": "https://api.github.com/repos/Minhnv90/-pi-health-ai/commits?sha=1e68fcfbeaddfd0a74e86c381001035de760cda4&per_page=100",
+  "commits": [
+    {
+      "sha": "1e68fcfbeaddfd0a74e86c381001035de760cda4",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-02T03:07:40Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-02T03:07:40Z",
+      "message": "ci(health): run reference regression on safe matching branch"
+    },
+    {
+      "sha": "c97e7880ae02d94f4f808e8acbf8deaee45ddea1",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-02T02:49:17Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-02T02:49:17Z",
+      "message": "Add regression for unsafe unaccented Vietnamese matching"
+    },
+    {
+      "sha": "d04ec342202e6bd1441fa440ceae33300e106099",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-02T02:49:14Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-02T02:49:14Z",
+      "message": "Make Vietnamese accent fallback one-way and conservative"
+    },
+    {
+      "sha": "8e86083f6b37d77733fd7a6b999a39f60b544ddf",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-02T00:33:20Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-02T00:33:20Z",
+      "message": "test(health): cover ambiguous Vietnamese tone collisions"
+    },
+    {
+      "sha": "7f6b4575e3e108f2584d3b7ecbf6aa9f1b6db5c9",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-02T00:33:18Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-02T00:33:18Z",
+      "message": "fix(health): avoid Vietnamese diacritic false positives"
+    },
+    {
+      "sha": "6f0810c227fd05b15e08a6e9c6b5b8cffacf39f8",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T15:42:02Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T15:42:02Z",
+      "message": "fix(staging): remove unverified Health D1 database ID"
+    },
+    {
+      "sha": "237a029bff67ecf0b8d0b5a03f4f05b263996f47",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T15:40:52Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T15:40:52Z",
+      "message": "fix(staging): bind isolated Health D1 and staging Worker"
+    },
+    {
+      "sha": "f2e0e60dd3652e3c5d8129eb5402170167f09623",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T07:53:36Z",
+      "committer": "GitHub",
+      "committer_date": "2026-12-01T07:53:36Z",
+      "message": "fix(health): match Vietnamese references symmetrically\n\nFold query and source tokens symmetrically; add mixed-accent regression cases. Staging only."
+    },
+    {
+      "sha": "e6b1b2f341fe401e3f3171165b97b6360d430e4d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T07:51:06Z",
+      "committer": "GitHub",
+      "committer_date": "2026-12-01T07:51:06Z",
+      "message": "test(health): verify accent-insensitive references\n\nAdd direct regression tests for HEALTH SI source-card matching. Keep staging-only; no deployment or database changes."
+    },
+    {
+      "sha": "8f3298388c331b95629bc5f2b445aea9aa8b86df",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T03:18:41Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T03:18:41Z",
+      "message": "ci: run staging policy pack tests"
+    },
+    {
+      "sha": "16c28c41f99d6ba8eb6a0000b7e8469694aa281a",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T03:12:54Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T03:12:54Z",
+      "message": "test: add HEALTH SI policy pack validator tests"
+    },
+    {
+      "sha": "b2e588e99cff18e6f6ab1df6eb064169435bf110",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T03:01:32Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T03:01:32Z",
+      "message": "Add curated AI tools knowledge draft for HEALTH SI"
+    },
+    {
+      "sha": "dd49648ca3c54addf2e39ac1a5f4eed279c62a80",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:52:23Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:52:23Z",
+      "message": "Document HEALTH SI policy import and D1 staging blocker"
+    },
+    {
+      "sha": "7608f267095dbad657e87ec69e423fce159cb011",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:52:20Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:52:20Z",
+      "message": "Add HEALTH SI policy pack rollback SQL"
+    },
+    {
+      "sha": "a611792329bec38ef4589dcfd033e1faf35d91b0",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:52:18Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:52:18Z",
+      "message": "Add HEALTH SI policy validator and review-only SQL generator"
+    },
+    {
+      "sha": "a92e46cef323cf2bb9605154ef3b52679d37d4a5",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:52:15Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:52:15Z",
+      "message": "Add HEALTH-specific policy pack matching health D1 schema"
+    },
+    {
+      "sha": "7089999f5c801ba14bd875a80389e1b31848d0b5",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:45:25Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:45:25Z",
+      "message": "Add Vietnam education and data policy pack (review only)"
+    },
+    {
+      "sha": "f7260efcd3d35fded67707c66469e242e5c6a4ae",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:42:41Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:42:41Z",
+      "message": "knowledge: add structured education-data policy draft"
+    },
+    {
+      "sha": "f5004ea939a7eb8bfaf26af824feac30a8cad300",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-12-01T02:40:57Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-12-01T02:40:57Z",
+      "message": "docs(knowledge): add education and data policy update for staging"
+    },
+    {
+      "sha": "2a604fdbcc31e2dbe9038be99284cf612c0fe4a7",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-24T02:03:04Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-24T02:03:04Z",
+      "message": "Add grade-aware Vietnamese AI Teacher prompt module"
+    },
+    {
+      "sha": "2166a72b0e78706be7e3026dafd11670c7b34a7e",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-24T02:02:55Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-24T02:02:55Z",
+      "message": "Add isolated staging configuration without secrets"
+    },
+    {
+      "sha": "fbb7c538a592907ea677bed1d44c0386d238a833",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T02:20:24Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T02:20:24Z",
+      "message": "Handle everyday Vietnamese and practical follow-up more directly"
+    },
+    {
+      "sha": "78e89187360df6e71e7c6a23fb5c753cc3df57fe",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T02:19:58Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T02:19:58Z",
+      "message": "Make the Health SI home screen compact and mobile-first"
+    },
+    {
+      "sha": "44b43affd8320b705b580ec5a5e65aa5a33a88e4",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T02:09:51Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T02:09:51Z",
+      "message": "Add a fictional, copy-only visit checklist to Health SI"
+    },
+    {
+      "sha": "9731a23a8426eb095f7fe5e804f03746812f0004",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T02:05:48Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T02:05:48Z",
+      "message": "Expose checked Health SI follow-up and literacy source details"
+    },
+    {
+      "sha": "eda6043b4e0ec8aade6652a6eb768bb163bdfb77",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T02:05:46Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T02:05:46Z",
+      "message": "Add practical official health follow-up and literacy references"
+    },
+    {
+      "sha": "202728848ce7c3d1307f2b2ef12e2690bde78c34",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:59:56Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:59:56Z",
+      "message": "Make Health SI source details inspectable and copyable"
+    },
+    {
+      "sha": "fd7007837a3354a4895ab7afc161c3a06d749fd8",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:51:31Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:51:31Z",
+      "message": "Allow reviewed lab and teach-back links in Health SI"
+    },
+    {
+      "sha": "4c96a3820bc62b183a731220a4281a7f83fab94e",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:51:30Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:51:30Z",
+      "message": "Add reviewed health literacy source cards"
+    },
+    {
+      "sha": "042e5a45be0954c3facee9c4080ed709526ff82b",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:49:08Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:49:08Z",
+      "message": "Match Health SI source cards for Vietnamese with or without accents"
+    },
+    {
+      "sha": "5bebd37d7214bd59b3a184b9d8fcd2bcab67553d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:48:15Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:48:15Z",
+      "message": "Keep blood-pressure technique guidance within the checked CDC card"
+    },
+    {
+      "sha": "8b741b797fb16e2b6a16484da7192a75b72fe904",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:46:27Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:46:27Z",
+      "message": "Show fixed Health SI source links separately from AI replies"
+    },
+    {
+      "sha": "571f63feb4561dfa39658455061467e3919af78e",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T01:46:26Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T01:46:26Z",
+      "message": "Ground Health SI education in two reviewed official sources"
+    },
+    {
+      "sha": "7e3e5906e248385614450856bc345e2a590edc5e",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T00:45:58Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T00:45:58Z",
+      "message": "Prioritize emergency calls and redirect out-of-scope Health SI requests"
+    },
+    {
+      "sha": "3b72db77c9a33749ac9d93349ea9d46da8245026",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T00:34:08Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T00:34:08Z",
+      "message": "Keep Health SI replies short and put safety guidance first"
+    },
+    {
+      "sha": "22b33921f8f304d6f63d6d6982259687641d9136",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T00:33:58Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T00:33:58Z",
+      "message": "Add compact, accessible Health SI quick-start actions"
+    },
+    {
+      "sha": "5714b4bb0275dad1c39123c090143d9b185ab88c",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T00:33:04Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T00:33:04Z",
+      "message": "Clarify Health SI care guidance, consent, and local summaries"
+    },
+    {
+      "sha": "c05db63dceb087acb8c4a3443926d2b473a034f8",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-22T00:33:03Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-22T00:33:03Z",
+      "message": "Teach Health SI practical health education and safety examples"
+    },
+    {
+      "sha": "5e7db29b9b8317e64e2da55cdebd12a152b9814d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:56:41Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:56:41Z",
+      "message": "Make Pi Browser AI testing work without manual API setup"
+    },
+    {
+      "sha": "845dbf619325a3835d192a867c4f0b7705577625",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:55:00Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:55:00Z",
+      "message": "Keep Health SI responses within the visible answer budget"
+    },
+    {
+      "sha": "a1e60c31efa98ff57ed3f9e307a2012e83955b88",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:52:30Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:52:30Z",
+      "message": "Use native Cloudflare Workers AI with an active model"
+    },
+    {
+      "sha": "98e3661956758c6ce3a30645c75664c6bf16c7d5",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:35:36Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:35:36Z",
+      "message": "Add safe public API status endpoint for no-code AI configuration checks"
+    },
+    {
+      "sha": "56bf0ac77184332cdb13ccfeaf71f452f01895cc",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:32:46Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:32:46Z",
+      "message": "Prefill Health SI public Cloudflare Worker URL"
+    },
+    {
+      "sha": "734744e7bbe25b44738f97ce7f2b1bfeb22e713f",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:28:54Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:28:54Z",
+      "message": "Fix JavaScript URL validation syntax in API endpoint persistence"
+    },
+    {
+      "sha": "f565851ad2f43890b99be48b28a70527b58ffd92",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:25:21Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:25:21Z",
+      "message": "Remember Health SI API address and clarify setup"
+    },
+    {
+      "sha": "f5656024ea854db72e7133b0ed2012d226f9454c",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:14:07Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:14:07Z",
+      "message": "Show missing AI configuration names for easier deployment troubleshooting"
+    },
+    {
+      "sha": "e2f823db66c31c15896b7a440061e953473503f1",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T18:08:55Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T18:08:55Z",
+      "message": "Align Health AI deployment with existing pi-health-ai Cloudflare Worker"
+    },
+    {
+      "sha": "4758f05560cc4142ff5043209d5f702c2495b905",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T17:49:49Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T17:49:49Z",
+      "message": "Configure independent Health SI Workers AI endpoint and allowed origins"
+    },
+    {
+      "sha": "c1d2c25f1e9db1fc3ebca9bafe9717d3081f9d2b",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:26:46Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:26:46Z",
+      "message": "Fix knowledge admin search result rendering"
+    },
+    {
+      "sha": "421266fb10fa0951c6612291c72127aff09c860b",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:26:21Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:26:21Z",
+      "message": "Add admin page and AI provider secret setup"
+    },
+    {
+      "sha": "a917ea8aacc589e54b56be0095275e4ffa9801e1",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:26:04Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:26:04Z",
+      "message": "Require source review metadata before knowledge approval"
+    },
+    {
+      "sha": "babd3fb66bcf393117d7fe273e94c9eece756a5d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:25:43Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:25:43Z",
+      "message": "Add private-session knowledge admin page"
+    },
+    {
+      "sha": "69f8568c782e228a445f72e300804f7935964fb1",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:22:42Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:22:42Z",
+      "message": "Add commented D1 binding template"
+    },
+    {
+      "sha": "030ae54a7f372ccec890843f1f23a32eb803110b",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:22:33Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:22:33Z",
+      "message": "Document D1 knowledge engine in project README"
+    },
+    {
+      "sha": "d58180b517860f1d7fa92540a0842a1c41486a02",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:22:19Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:22:19Z",
+      "message": "Document isolated D1 knowledge engine setup and API"
+    },
+    {
+      "sha": "1a484f7b35960661b4b40ca6faabed73d6cfaa77",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:21:42Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:21:42Z",
+      "message": "Improve Unicode and domain-aware knowledge search"
+    },
+    {
+      "sha": "a194272f5ec0a50d3de2f79f55e3723ce14f4b5d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:21:23Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:21:23Z",
+      "message": "Fix knowledge retrieval prompt assembly"
+    },
+    {
+      "sha": "67af8d153b8e9148a3cee7cf7c45c32f0f517bd6",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:20:49Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:20:49Z",
+      "message": "Add isolated knowledge search and admin ingestion endpoints"
+    },
+    {
+      "sha": "6c54a753a0b145ca4bf0df8b697ede5e2c146b45",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:20:13Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:20:13Z",
+      "message": "Add isolated knowledge database schema"
+    },
+    {
+      "sha": "bb0e47e673b98bd7de00d8ba152f88e74093c237",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:18:45Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:18:45Z",
+      "message": "Strengthen domain-specific AI system instructions"
+    },
+    {
+      "sha": "917f002efbbe8f342532df41d0647ee5d7c442df",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:18:21Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:18:21Z",
+      "message": "Define Health SI AI behavior, evidence policy and knowledge schema"
+    },
+    {
+      "sha": "574a1187825138f715718253031ab06ec313d489",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:10:33Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:10:33Z",
+      "message": "Add daily learning hub, searchable library, quiz and community contribution UI"
+    },
+    {
+      "sha": "433bf0a256891f7eec1b6a2de71d7d749024eba7",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:08:06Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:08:06Z",
+      "message": "Define independent Health SI knowledge engine and engagement strategy"
+    },
+    {
+      "sha": "87d1bf2c5a54726c6bc5cb46a117fa38b08ec18d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:05:23Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:05:23Z",
+      "message": "Clarify app-scoped Pi UID and shared account linking requirement"
+    },
+    {
+      "sha": "f3f769956a04070626f38abcd4b5f136e5522a1f",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:05:11Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:05:11Z",
+      "message": "Document verified Pi identity and shared account roadmap"
+    },
+    {
+      "sha": "c4d80b16c4ebed01ce6f769963ea23132785dcf8",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:04:55Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:04:55Z",
+      "message": "Verify Pi login with server-side identity check"
+    },
+    {
+      "sha": "aa8950692b57cffcc64dcc72b99ba2010a05e5e0",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T15:04:39Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T15:04:39Z",
+      "message": "Add server-side Pi identity verification endpoint"
+    },
+    {
+      "sha": "2e00b219d2a5ba139338f23d5ba1b4b75fbc0458",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:59:04Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:59:04Z",
+      "message": "Set GitHub Pages origin for AI API CORS"
+    },
+    {
+      "sha": "38362f7a9543b23ccd73b75ea7d1b9554297ce6d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:58:43Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:58:43Z",
+      "message": "Wire Health SI AI assistant submit action"
+    },
+    {
+      "sha": "e6240a9206ef151e10cc65cec84ea9785c2df283",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:58:12Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:58:12Z",
+      "message": "Connect Health SI frontend to consent-gated AI API"
+    },
+    {
+      "sha": "250ed3b23f1463fedf68a476ec41d6871b891dbb",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:57:34Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:57:34Z",
+      "message": "Document Health SI AI worker deployment"
+    },
+    {
+      "sha": "2a72a2ab89655f1533ecf8706bcf32bcf0eb46e8",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:57:17Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:57:17Z",
+      "message": "Add isolated AI API worker"
+    },
+    {
+      "sha": "35453b19ab1e0bf9a95e5425a14a0853815b787d",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:57:13Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:57:13Z",
+      "message": "Add isolated AI API worker"
+    },
+    {
+      "sha": "758bff809a971a4316da01f122b57f2003d90cb8",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:54:39Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:54:39Z",
+      "message": "Add Health SI setup and deployment guide"
+    },
+    {
+      "sha": "1dc2ba1e7e334d0f98545237f453256c37ef0048",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-11-21T14:54:37Z",
+      "committer": "Minhnv90",
+      "committer_date": "2026-11-21T14:54:37Z",
+      "message": "Build Health SI Pi Browser prototype"
+    },
+    {
+      "sha": "61080a41e9b97ff32e55f78f9edd5e8ab12038e2",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-10-24T10:45:59Z",
+      "committer": "GitHub",
+      "committer_date": "2026-10-24T10:45:59Z",
+      "message": "Delete README.md"
+    },
+    {
+      "sha": "5c2c17db406cee08b1a291f92b28ea170f9725c2",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-10-24T10:28:06Z",
+      "committer": "GitHub",
+      "committer_date": "2026-10-24T10:28:06Z",
+      "message": "Update styles and improve AI consultation flow"
+    },
+    {
+      "sha": "0dc396edbec35c0fa5d2ff5a48c2fb058ee7476b",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-10-24T06:18:40Z",
+      "committer": "GitHub",
+      "committer_date": "2026-10-24T06:18:40Z",
+      "message": "Create index.html"
+    },
+    {
+      "sha": "da05e8f9e91edcfe5bfa517f529bf549c9bc21f1",
+      "author": "Minhnv90",
+      "author_email": "110599368+Minhnv90@users.noreply.github.com",
+      "author_date": "2026-10-24T06:14:52Z",
+      "committer": "GitHub",
+      "committer_date": "2026-10-24T06:14:52Z",
+      "message": "Initial commit"
+    }
+  ]
+}
