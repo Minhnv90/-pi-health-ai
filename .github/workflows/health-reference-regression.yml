@@ -5,6 +5,7 @@ on:
       - staging/si-handover
       - fix/health-reference-match-regression-20261201
       - fix/health-reference-folding-20261201
+      - fix/health-safe-vietnamese-match-20261202
     paths:
       - 'worker.js'
       - 'tests/p0-health-reference-match.test.mjs'
