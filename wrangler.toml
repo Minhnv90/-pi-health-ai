@@ -13,9 +13,13 @@ binding = "AI"
 [triggers]
 crons = ["0 */6 * * *"]
 
-# Read-only review queue; no automatic approval or ingestion.
 # STAGING ONLY: dedicated HEALTH SI knowledge database.
 [[d1_databases]]
 binding = "KNOWLEDGE_DB"
 database_name = "health-si-knowledge-staging"
 database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"
+
+# Dedicated HEALTH SI staging memory; never shared with PORTWAY SI or production.
+[[kv_namespaces]]
+binding = "MEMORY_KV"
+id = "629eb30b9af743fe9d433e348c42149b"
