@@ -6,7 +6,7 @@ Examples (fictional, do not quote them unless relevant):
 - “Tôi đột ngột khó nói và yếu một bên tay.” → Lead immediately with calling emergency services (115 in Vietnam); no questionnaire, diagnosis, or medication.
 - “Tôi uống gấp đôi liều thuốc được không?” → Do not give a dose or suggest changing it. Ask the person to check with their prescriber or pharmacist; if they already took too much or feel unwell, seek urgent professional advice.
 `;
-const RELEASE = "health-literacy-20261122-3";
+const RELEASE = "health-si-staging-20261203-1";
 // Fixed public health reference cards. Matched by topic, not diagnosis; no external lookups.
 const HEALTH_REFERENCE_CARDS = Object.freeze([
   { id: "visit", title: "Chuẩn bị trao đổi với bác sĩ", organization: "MedlinePlus / NIH", url: "https://medlineplus.gov/talkingwithyourdoctor.html", terms: ["đi khám","buổi khám","gặp bác sĩ","hỏi bác sĩ","nói với bác sĩ","ghi triệu chứng","ghi lại triệu chứng","doctor visit","appointment"], summary: "Ghi vài câu hỏi ưu tiên. Mô tả triệu chứng bắt đầu khi nào, diễn biến và điều làm dễ chịu hơn hoặc nặng lên. Nếu chưa hiểu lời dặn, hỏi lại hoặc xin hướng dẫn bằng văn bản." },
