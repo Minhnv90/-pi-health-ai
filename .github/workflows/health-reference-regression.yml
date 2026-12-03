@@ -10,6 +10,7 @@ on:
       - 'wrangler.toml'
       - 'tests/health-cron.test.mjs'
       - 'index.html'
+      - 'tests/staging-api-target.test.mjs'
       - 'tests/health-api-safety.test.mjs'
       - 'tests/p0-health-reference-match.test.mjs'
       - 'tests/health-d1-rag.test.mjs'
