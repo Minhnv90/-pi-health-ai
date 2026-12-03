@@ -31,7 +31,7 @@ Read-only source audit of `staging/si-handover`. No production deployment, main-
 3. Test `POST /api/health-assist` with missing consent (expect rejection), malformed body, and a harmless general-education question with consent.
 4. Confirm returned D1 source metadata contains approved records only.
 5. Design and implement Memory/KV only after the owner confirms the desired storage and retention policy and the actual staging KV binding.
-6. Add Cron only after the review schedule, binding/configuration, and operational behavior are agreed.
+6. Confirm Cron Trigger propagation and inspect scheduled invocation logs in Cloudflare; this audit only validates code and configuration.
 
 ## Safety boundary
 Do not merge to `main`, deploy production, change D1 records, add sensitive data storage, or enable cross-app data sharing as part of this staging audit.
