@@ -10,10 +10,8 @@ AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 [ai]
 binding = "AI"
 
-# STAGING ONLY: configure this binding only after confirming the real
-# health-si-staging database ID in the owner's Cloudflare account.
-# Never use a guessed ID or a production database.
-# [[d1_databases]]
-# binding = "KNOWLEDGE_DB"
-# database_name = "health-si-staging"
-# database_id = "CONFIRM_REAL_STAGING_DATABASE_ID"
+# STAGING ONLY: dedicated HEALTH SI knowledge database.
+[[d1_databases]]
+binding = "KNOWLEDGE_DB"
+database_name = "health-si-knowledge-staging"
+database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"
