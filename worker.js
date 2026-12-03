@@ -187,7 +187,7 @@ export default {
       });
       const answer = data?.choices?.[0]?.message?.content ?? data?.response;
       if (typeof answer !== "string" || !answer.trim()) return Response.json({ error: "Empty AI response." }, { status: 502, headers });
-      return Response.json({ answer: answer.trim(), references: references.map(({id, title, organization, url, summary}) => ({id, title, organization, url, summary})), knowledge_count: knowledge.length, knowledge_sources: knowledge.map(r => ({ title: r.title, organization: r.source_organization, url: r.source_url, updated_at: r.updated_at })), disclaimer: "Thông tin tham khảo, không thay thế tư vấn y tế chuyên môn." }, { headers });
+      return Response.json({ answer: answer.trim(), references: references.map(({id, title, organization, url, summary}) => ({id, title, organization, url, summary})), knowledge_count: knowledge.length, knowledge_sources: knowledge.map(r => ({ id: r.id, title: r.title, topic: r.topic, source_title: r.source_title, organization: r.source_organization, url: r.source_url, published_at: r.published_at, updated_at: r.updated_at, jurisdiction: r.jurisdiction, evidence_level: r.evidence_level, reviewer: r.reviewer, review_due_at: r.review_due_at })), disclaimer: "Thông tin tham khảo, không thay thế tư vấn y tế chuyên môn." }, { headers });
     } catch {
       return Response.json({ error: "Could not reach AI provider." }, { status: 502, headers });
     }
