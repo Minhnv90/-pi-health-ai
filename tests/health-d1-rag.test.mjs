@@ -25,6 +25,10 @@ test("knowledge records are treated as untrusted reference data", () => {
 test("health assist response exposes D1 knowledge count and source metadata", () => {
   assert.match(worker, /knowledge_count: knowledge\.length/);
   assert.match(worker, /knowledge_sources: knowledge\.map\(r =>/);
+  assert.match(worker, /id: r\\.id/);
+  assert.match(worker, /source_title: r\\.source_title/);
+  assert.match(worker, /jurisdiction: r\\.jurisdiction/);
+  assert.match(worker, /reviewer: r\\.reviewer/);
 });
 
 test("approved upserts require source metadata and a reviewer", () => {
