@@ -8,6 +8,7 @@ on:
     paths:
       - 'worker.js'
       - 'tests/p0-health-reference-match.test.mjs'
+      - 'tests/health-d1-rag.test.mjs'
       - '.github/workflows/health-reference-regression.yml'
   workflow_dispatch:
 permissions:
@@ -21,4 +22,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/p0-health-reference-match.test.mjs
+      - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs
