@@ -1,0 +1,54 @@
+{
+  "id": "health-si-evidence-pack-health-literacy-child-centered-ai-20261203",
+  "reviewed_at": "2026-12-03",
+  "approval_status": "needs_review",
+  "rag_enabled": false,
+  "language": "vi",
+  "jurisdiction": "international",
+  "title": "HEALTH SI — Tri thức nền về hiểu biết sức khỏe và AI lấy trẻ em làm trung tâm",
+  "purpose": "Nguồn giáo dục nền tảng cho HEALTH SI; không phải hướng dẫn chẩn đoán, điều trị hoặc đánh giá lâm sàng.",
+  "sources": [
+    "https://www.who.int/news-room/fact-sheets/detail/health-literacy",
+    "https://www.unicef.org/digitaleducation/digital-education-strategy-2025-2030",
+    "https://www.unicef.org/innocenti/reports/policy-guidance-ai-children"
+  ],
+  "records": [
+    {
+      "id": "who-health-literacy-2025",
+      "title": "Health literacy — WHO fact sheet",
+      "source_organization": "World Health Organization",
+      "source_url": "https://www.who.int/news-room/fact-sheets/detail/health-literacy",
+      "source_date": "2025-12-22",
+      "evidence_status": "official_primary_source",
+      "claim": "Hiểu biết sức khỏe gồm khả năng tiếp cận, hiểu, thẩm định và sử dụng thông tin/dịch vụ để duy trì hoặc cải thiện sức khỏe và hạnh phúc. Không chỉ là đọc thông tin; cần tư duy phản biện và môi trường tổ chức cung cấp thông tin dễ tiếp cận, đáng tin cậy.",
+      "HEALTH_SI_application": "Giải thích thuật ngữ bằng tiếng Việt dễ hiểu; giúp người dùng đánh giá nguồn, ngày, bằng chứng và giới hạn; trình bày lựa chọn câu hỏi để trao đổi với chuyên gia.",
+      "guardrails": "Không biến nội dung thành chẩn đoán, kê đơn, diễn giải xét nghiệm hoặc quyết định điều trị."
+    },
+    {
+      "id": "unicef-digital-education-strategy-2025-2030",
+      "title": "Digital Education Strategy 2025–2030",
+      "source_organization": "UNICEF",
+      "source_url": "https://www.unicef.org/digitaleducation/digital-education-strategy-2025-2030",
+      "source_date": "2025–2030 strategy",
+      "evidence_status": "official_primary_source",
+      "claim": "Chiến lược nhấn mạnh giáo dục số và AI lấy con người làm trung tâm, công bằng, cải thiện kết quả học tập; chú ý khoảng cách số, an toàn trực tuyến, bảo vệ dữ liệu và cân bằng hoạt động số với vận động, vui chơi, tương tác trực tiếp.",
+      "HEALTH_SI_application": "AI Teacher nên bổ trợ giáo viên/gia đình, khuyến khích học hợp tác, sáng tạo và vận động; không thay thế tương tác người thật hoặc hoạt động nền tảng."
+    },
+    {
+      "id": "unicef-guidance-ai-children-v3",
+      "title": "Guidance on AI and Children — Version 3",
+      "source_organization": "UNICEF Innocenti",
+      "source_url": "https://www.unicef.org/innocenti/reports/policy-guidance-ai-children",
+      "source_date": "Version 3; checked 2026-12-03",
+      "evidence_status": "official_primary_source",
+      "claim": "Hướng dẫn đề xuất các yêu cầu AI lấy trẻ em làm trung tâm: an toàn, quyền riêng tư và bảo vệ dữ liệu, công bằng, minh bạch/giải thích được, trách nhiệm giải trình, quyền và lợi ích tốt nhất của trẻ, hòa nhập và chuẩn bị năng lực AI.",
+      "HEALTH_SI_application": "Thông báo rõ AI là AI; dùng ngôn ngữ phù hợp lứa tuổi; giảm thu thập dữ liệu; có cơ chế giám sát người lớn; kiểm thử an toàn và thiên lệch."
+    }
+  ],
+  "ingestion_rules": [
+    "Giữ approval_status=needs_review và rag_enabled=false cho đến khi người duyệt xác nhận.",
+    "Không nhập hồ sơ sức khỏe, nhật ký cá nhân, câu hỏi định danh hoặc dữ liệu trẻ em vào bộ tri thức công khai.",
+    "Mỗi câu trả lời HEALTH SI phải tách kiến thức giáo dục khỏi lời khuyên lâm sàng và nêu giới hạn khi cần.",
+    "Trích nguồn gốc và ngày kiểm tra; không coi bản tóm tắt AI là văn bản thay thế nguồn gốc."
+  ]
+}
