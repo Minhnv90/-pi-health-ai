@@ -10,6 +10,10 @@ AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 [ai]
 binding = "AI"
 
+[triggers]
+crons = ["0 */6 * * *"]
+
+# Read-only review queue; no automatic approval or ingestion.
 # STAGING ONLY: dedicated HEALTH SI knowledge database.
 [[d1_databases]]
 binding = "KNOWLEDGE_DB"
