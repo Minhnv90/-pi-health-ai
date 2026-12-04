@@ -24,7 +24,17 @@ function makeDb(seed = []) {
                 const match = sql.match(/INSERT INTO health_knowledge \(([^)]+)\)/);
                 const columns = match[1].split(",");
                 const incoming = Object.fromEntries(columns.map((column, i) => [column, values[i]]));
-                records.set(incoming.id, { ...(records.get(incoming.id) || {}), ...incoming });
+                const existing = records.get(incoming.id);
+                if (existing) {
+                  const updateClause = sql.split("DO UPDATE SET ")[1].split(", modified_at=")[0];
+                  for (const assignment of updateClause.split(",")) {
+                    const column = assignment.split("=")[0];
+                    existing[column] = incoming[column];
+                  }
+                  existing.modified_at = "2026-12-04T00:00:00.000Z";
+                } else {
+                  records.set(incoming.id, incoming);
+                }
                 return { meta: { changes: 1 } };
               }
               if (sql.startsWith("UPDATE health_knowledge")) {
@@ -215,7 +225,7 @@ test("RAG retrieval returns only approved records with rag_enabled=1", async () 
   assert.deepEqual(result.data.records.map(row => row.id), ["eligible"]);
 });
 
-test("upserting an existing approved record resets it to needs_review and clears prior approval audit", async () => {
+test("upserting an existing approved record resets RAG eligibility but preserves prior review audit", async () => {
   const db = makeDb([sample("existing", { created_by: ADMIN_ID, approval_status: "approved", rag_enabled: 1, approved_by: REVIEWER_ID, approved_at: "2026-12-03", review_action: "approve", reviewed_by: REVIEWER_ID })]);
   const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("existing", { body: "Updated content" }) }, ADMIN_TOKEN);
   assert.equal(result.response.status, 200);
