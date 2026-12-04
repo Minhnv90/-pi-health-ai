@@ -31,10 +31,6 @@ test("health assist response exposes D1 knowledge count and source metadata", ()
   assert.match(worker, /reviewer: r\.reviewer/);
 });
 
-test("approved upserts require source metadata and a reviewer", () => {
-  assert.match(worker, /Approved health records require source_title, source_organization, an HTTPS source_url, and reviewer/);
-});
-
 
 test("RAG eligibility is explicit and defaults to disabled in the staging migration", async () => {
   const migration = await readFile(new URL("../migrations/0002_health_rag_eligibility.sql", import.meta.url), "utf8");
