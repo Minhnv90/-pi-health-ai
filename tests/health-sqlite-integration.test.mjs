@@ -26,6 +26,7 @@ function applyMigrations(db) {
 }
 
 function d1(db) {
+  db.exec("PRAGMA busy_timeout = 5000");
   return {
     prepare(sql) {
       return {

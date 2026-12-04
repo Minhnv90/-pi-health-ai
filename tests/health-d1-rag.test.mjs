@@ -23,6 +23,10 @@ function makeDb(seed = []) {
             sql, values,
             async first() {
               if (sql.includes("FROM health_knowledge_review_events")) return events.get(values[0]) || null;
+              if (sql.includes("FROM health_knowledge WHERE id = ?")) {
+                const row = records.get(values[0]);
+                return row ? structuredClone(row) : null;
+              }
               throw new Error("Unexpected SQL in test D1 mock: " + sql);
             },
             async run() {
@@ -112,7 +116,7 @@ function makeDb(seed = []) {
         const row = records.get(id);
         const eligible = row && row.version === expectedVersion && row.approval_status === fromStatus && row.created_by && row.created_by !== reviewer &&
           (action !== "approve" || (row.source_title && row.source_organization && row.source_url?.startsWith("https://") && row.body?.trim()));
-        if (!eligible) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+        if (!eligible) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }];
         Object.assign(row, {
           approval_status: toStatus, rag_enabled: ragEnabled, reviewer,
           approved_by: approvedBy, approved_at: action === "approve" ? "synthetic-time" : null,
