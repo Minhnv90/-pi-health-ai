@@ -119,18 +119,13 @@ async function handleKnowledge(request, env, headers, url) {
     const reasonCode = safeText(body.reason_code, 40);
     const expectedVersion = body.expected_version;
     const transitionId = body.transition_id;
-    const reasonCodes = new Set([
-      "SOURCE_VERIFIED", "CONTENT_REVIEWED", "SOURCE_INCOMPLETE",
-      "CONTENT_UNSAFE", "POLICY_VIOLATION", "DUPLICATE_RECORD",
-      "REVIEW_REVOKED"
-    ]);
     const transitions = {
-      approve: { from: "needs_review", to: "approved" },
-      reject: { from: "needs_review", to: "rejected" },
-      revoke: { from: "approved", to: "revoked" }
+      approve: { from: "needs_review", to: "approved", reasonCodes: new Set(["SOURCE_VERIFIED", "CONTENT_REVIEWED"]) },
+      reject: { from: "needs_review", to: "rejected", reasonCodes: new Set(["SOURCE_INCOMPLETE", "CONTENT_UNSAFE", "POLICY_VIOLATION", "DUPLICATE_RECORD"]) },
+      revoke: { from: "approved", to: "revoked", reasonCodes: new Set(["REVIEW_REVOKED"]) }
     };
     if (!transitions[action]) return Response.json({ error: "Invalid review action." }, { status: 400, headers });
-    if (!reasonCodes.has(reasonCode)) return Response.json({ error: "Invalid reason_code." }, { status: 400, headers });
+    if (!transitions[action].reasonCodes.has(reasonCode)) return Response.json({ error: "reason_code is not allowed for this action." }, { status: 400, headers });
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return Response.json({ error: "expected_version must be a positive integer." }, { status: 400, headers });
     if (typeof transitionId !== "string" || transitionId.length < 1 || transitionId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(transitionId)) {
       return Response.json({ error: "Invalid transition_id." }, { status: 400, headers });
