@@ -71,8 +71,8 @@ const cors = (request, env) => {
 
 
 const KNOWLEDGE_TABLE = "health_knowledge";
-const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags"];
-const APPROVAL_STATES = ["draft","needs_review","approved","archived"];
+const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
+const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 async function searchKnowledge(env, question, limit = 5) {
   if (!env.KNOWLEDGE_DB) return [];
@@ -104,11 +104,25 @@ async function handleKnowledge(request, env, headers, url) {
     const reviewer = safeText(env.KNOWLEDGE_REVIEWER_ID, 200);
     if (!reviewer) return Response.json({ error: "Reviewer identity is not configured." }, { status: 503, headers });
     if (!id) return Response.json({ error: "id is required." }, { status: 400, headers });
-    const ragEnabled = body.rag_enabled === true ? 1 : 0;
+    const action = safeText(body.action || "approve", 20);
+    const reason = safeText(body.reason, 500);
+    if (!["approve", "reject", "revoke"].includes(action)) return Response.json({ error: "action must be approve, reject, or revoke." }, { status: 400, headers });
     try {
-      const result = await env.KNOWLEDGE_DB.prepare("UPDATE health_knowledge SET approval_status = 'approved', reviewer = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, rag_enabled = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'needs_review' AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''").bind(reviewer, reviewer, ragEnabled, id).run();
-      if (Number(result?.meta?.changes || 0) !== 1) return Response.json({ error: "Record is not eligible for independent review or was already reviewed." }, { status: 409, headers });
-      return Response.json({ approved: true, id, reviewer, rag_enabled: ragEnabled === 1 }, { headers });
+      let sql, binds;
+      if (action === "approve") {
+        const ragEnabled = body.rag_enabled === true ? 1 : 0;
+        sql = "UPDATE health_knowledge SET approval_status = 'approved', reviewer = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, rag_enabled = ?, review_action = 'approve', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, review_reason = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'needs_review' AND created_by IS NOT NULL AND created_by <> ? AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''";
+        binds = [reviewer, reviewer, ragEnabled, reviewer, reason, id, reviewer];
+      } else if (action === "reject") {
+        sql = "UPDATE health_knowledge SET approval_status = 'rejected', rag_enabled = 0, reviewer = ?, approved_by = NULL, approved_at = NULL, review_action = 'reject', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, review_reason = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'needs_review' AND created_by IS NOT NULL AND created_by <> ?";
+        binds = [reviewer, reviewer, reason, id, reviewer];
+      } else {
+        sql = "UPDATE health_knowledge SET approval_status = 'revoked', rag_enabled = 0, approved_by = NULL, approved_at = NULL, review_action = 'revoke', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, review_reason = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'approved' AND created_by IS NOT NULL AND created_by <> ?";
+        binds = [reviewer, reason, id, reviewer];
+      }
+      const result = await env.KNOWLEDGE_DB.prepare(sql).bind(...binds).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return Response.json({ error: "Record is not eligible for this review action, was already reviewed, or violates reviewer independence." }, { status: 409, headers });
+      return Response.json({ success: true, action, id, reviewer, rag_enabled: action === "approve" && body.rag_enabled === true }, { headers });
     } catch {
       return Response.json({ error: "Review operation failed." }, { status: 503, headers });
     }
@@ -122,11 +136,13 @@ async function handleKnowledge(request, env, headers, url) {
     const id = safeText(record.id, 120);
     const title = safeText(record.title, 300);
     const content = safeText(record.body, 20000);
+    const submitter = safeText(env.KNOWLEDGE_ADMIN_ID, 200);
+    if (!submitter) return Response.json({ error: "Admin submitter identity is not configured." }, { status: 503, headers });
     const approval = safeText(record.approval_status || "needs_review", 30);
     if (approval === "approved") return Response.json({ error: "Self-approval is disabled. Submit as needs_review for independent reviewer approval." }, { status: 403, headers });
     if (!id || !title || !content) return Response.json({ error: "id, title and body are required." }, { status: 400, headers });
-    if (!APPROVAL_STATES.includes(approval)) return Response.json({ error: "Invalid approval_status." }, { status: 400, headers });
-    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? 0 : field === "reviewer" ? "" : field === "approved_by" || field === "approved_at" ? null : safeText(record[field], field === "body" ? 20000 : 4000));
+    if (!["draft", "needs_review"].includes(approval)) return Response.json({ error: "Upsert may only create draft or needs_review records; use reviewer actions for final states." }, { status: 400, headers });
+    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? 0 : field === "reviewer" ? "" : field === "approved_by" || field === "approved_at" || field === "review_action" || field === "reviewed_by" || field === "reviewed_at" || field === "review_reason" ? null : field === "created_by" ? submitter : safeText(record[field], field === "body" ? 20000 : 4000));
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
     const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id").map(field => field + "=excluded." + field).join(",");
     const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", modified_at=CURRENT_TIMESTAMP";
