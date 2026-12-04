@@ -114,7 +114,7 @@ const sample = (id, extra = {}) => ({
   id, title: "Fever education", topic: "health literacy", summary: "Fever basics",
   body: "Fever is a regulated immune response.", source_title: "Public health guide",
   source_organization: "Official health agency", source_url: "https://example.org/fever",
-  approval_status: "needs_review", ...extra
+  approval_status: "needs_review", rag_enabled: 0, ...extra
 });
 
 test("review endpoint rejects missing and incorrect tokens before touching D1", async () => {
