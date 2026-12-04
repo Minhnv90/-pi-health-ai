@@ -293,7 +293,7 @@ test("real SQLite resubmission resets RAG eligibility and retains prior review a
     assert.equal(after.review_action, "approve");
     assert.equal(after.reviewed_by, REVIEWER_ID);
     assert.equal(after.reviewed_at, before.reviewed_at);
-    assert.equal(after.review_reason, "Verified source");
+    assert.equal(after.review_reason, "SOURCE_VERIFIED");
 
     const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" });
     assert.equal(hidden.data.count, 0);

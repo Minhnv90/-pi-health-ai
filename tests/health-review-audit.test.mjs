@@ -120,7 +120,7 @@ test("review transition writes version 2 and exactly one immutable audit event",
     assert.equal(result.response.status, 200);
     assert.equal(result.data.record_version, 2);
     const row = db.prepare("SELECT approval_status, rag_enabled, version, last_transition_id FROM health_knowledge WHERE id=?").get("record-approve");
-    assert.deepEqual(row, { approval_status: "approved", rag_enabled: 1, version: 2, last_transition_id: "transition_approve_001" });
+    assert.deepEqual({ ...row }, { approval_status: "approved", rag_enabled: 1, version: 2, last_transition_id: "transition_approve_001" });
     const events = db.prepare("SELECT * FROM health_knowledge_review_events WHERE knowledge_id=?").all("record-approve");
     assert.equal(events.length, 1);
     assert.equal(events[0].record_version, 2);

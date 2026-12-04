@@ -232,7 +232,7 @@ test("reject transition is audited and always disables RAG", async () => {
   assert.equal(row.rag_enabled, 0);
   assert.equal(row.review_action, "reject");
   assert.equal(row.reviewed_by, REVIEWER_ID);
-  assert.equal(row.review_reason, "Source quality insufficient");
+  assert.equal(row.review_reason, "SOURCE_INCOMPLETE");
   assert.equal(row.approved_by, null);
 });
 
