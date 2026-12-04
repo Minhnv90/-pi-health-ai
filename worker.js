@@ -186,13 +186,16 @@ async function handleKnowledge(request, env, headers, url) {
         reasonCode, id, expectedVersion + 1, transitionId, toStatus, reviewer
       );
 
-      const results = await env.KNOWLEDGE_DB.batch([update, insert]);
+      // The guard trigger converts a zero-row audit INSERT into an SQL error so the batch rolls back.
+      const assertion = env.KNOWLEDGE_DB.prepare(
+        "INSERT INTO health_knowledge_review_batch_guard (guard_id) VALUES (?)"
+      ).bind(transitionId);
+      const results = await env.KNOWLEDGE_DB.batch([update, insert, assertion]);
       const updateChanges = Number(results?.[0]?.meta?.changes ?? 0);
       const insertChanges = Number(results?.[1]?.meta?.changes ?? 0);
+      const assertionChanges = Number(results?.[2]?.meta?.changes ?? 0);
       if (updateChanges !== 1) return Response.json({ error: "Record version or source status conflict." }, { status: 409, headers });
-      if (insertChanges !== 1) {
-        // The conditional INSERT is expected to match the row updated in this same D1 batch.
-        // Treat any mismatch as an operational failure; do not report success.
+      if (insertChanges !== 1 || assertionChanges !== 1) {
         return Response.json({ error: "Review audit event could not be confirmed." }, { status: 503, headers });
       }
       return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: ragEnabled === 1 }, { headers });

@@ -41,3 +41,24 @@ BEFORE DELETE ON health_knowledge_review_events
 BEGIN
   SELECT RAISE(ABORT, 'health review events are append-only');
 END;
+
+-- Guard assertion turns an INSERT ... SELECT zero-row result into an SQL error.
+-- This makes D1 batch roll back the preceding knowledge UPDATE instead of committing it alone.
+CREATE TABLE IF NOT EXISTS health_knowledge_review_batch_guard (
+  guard_id TEXT PRIMARY KEY
+);
+
+CREATE TRIGGER IF NOT EXISTS health_review_batch_guard_requires_event
+BEFORE INSERT ON health_knowledge_review_batch_guard
+WHEN NOT EXISTS (
+  SELECT 1 FROM health_knowledge_review_events WHERE transition_id = NEW.guard_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'health review audit event missing');
+END;
+
+CREATE TRIGGER IF NOT EXISTS health_review_batch_guard_auto_cleanup
+AFTER INSERT ON health_knowledge_review_batch_guard
+BEGIN
+  DELETE FROM health_knowledge_review_batch_guard WHERE guard_id = NEW.guard_id;
+END;
