@@ -154,7 +154,8 @@ async function handleKnowledge(request, env, headers, url) {
     if (!["draft", "needs_review"].includes(approval)) return Response.json({ error: "Upsert may only create draft or needs_review records; use reviewer actions for final states." }, { status: 400, headers });
     const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? 0 : field === "reviewer" ? "" : field === "approved_by" || field === "approved_at" || field === "review_action" || field === "reviewed_by" || field === "reviewed_at" || field === "review_reason" ? null : field === "created_by" ? submitter : safeText(record[field], field === "body" ? 20000 : 4000));
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
-    const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id").map(field => field + "=excluded." + field).join(",");
+    const auditFields = new Set(["reviewer", "approved_by", "approved_at", "review_action", "reviewed_by", "reviewed_at", "review_reason"]);
+    const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id" && !auditFields.has(field)).map(field => field + "=excluded." + field).join(",");
     const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", modified_at=CURRENT_TIMESTAMP";
     await env.KNOWLEDGE_DB.prepare(sql).bind(...values).run();
     return Response.json({ saved: true, id, approval_status: approval, rag_enabled: false }, { headers });
