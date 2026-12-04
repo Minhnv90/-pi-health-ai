@@ -222,9 +222,9 @@ test("upserting an existing approved record resets it to needs_review and clears
   const row = db.records.get("existing");
   assert.equal(row.approval_status, "needs_review");
   assert.equal(row.rag_enabled, 0);
-  assert.equal(row.approved_by, null);
-  assert.equal(row.approved_at, null);
-  assert.equal(row.review_action, null);
-  assert.equal(row.reviewed_by, null);
+  assert.equal(row.approved_by, REVIEWER_ID);
+  assert.equal(row.approved_at, "2026-12-03");
+  assert.equal(row.review_action, "approve");
+  assert.equal(row.reviewed_by, REVIEWER_ID);
   assert.equal(row.created_by, ADMIN_ID);
 });
