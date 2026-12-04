@@ -151,6 +151,61 @@ test("invalid reason code, version and transition syntax fail before a write", a
   } finally { db.close(); }
 });
 
+test("reason_code allowlist is strictly bound to each review action", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "action-bound");
+    const invalid = [
+      { action: "approve", reason_code: "SOURCE_INCOMPLETE" },
+      { action: "approve", reason_code: "REVIEW_REVOKED" },
+      { action: "reject", reason_code: "SOURCE_VERIFIED" },
+      { action: "reject", reason_code: "REVIEW_REVOKED" },
+      { action: "revoke", reason_code: "CONTENT_REVIEWED" },
+      { action: "revoke", reason_code: "DUPLICATE_RECORD" }
+    ];
+    for (const [index, fields] of invalid.entries()) {
+      const result = await call(db, "/api/admin/knowledge/review", {
+        id: "action-bound", expected_version: 1,
+        transition_id: "wrong_reason_" + index, ...fields
+      });
+      assert.equal(result.response.status, 400, fields.action + ":" + fields.reason_code);
+    }
+    const row = db.prepare("SELECT version, approval_status FROM health_knowledge WHERE id=?").get("action-bound");
+    assert.deepEqual({ ...row }, { version: 1, approval_status: "needs_review" });
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 0);
+  } finally { db.close(); }
+});
+
+test("transition_id accepts 1 and 128 allowed characters and rejects empty, 129 and invalid characters", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "one-character");
+    const one = await call(db, "/api/admin/knowledge/review", {
+      id: "one-character", action: "approve", expected_version: 1,
+      transition_id: "x", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(one.response.status, 200);
+
+    await submit(db, "max-length");
+    const maximum = "A".repeat(128);
+    const max = await call(db, "/api/admin/knowledge/review", {
+      id: "max-length", action: "approve", expected_version: 1,
+      transition_id: maximum, reason_code: "CONTENT_REVIEWED"
+    });
+    assert.equal(max.response.status, 200);
+
+    await submit(db, "invalid-length");
+    for (const [index, transition_id] of ["", "B".repeat(129), "bad:value", "has space"].entries()) {
+      const result = await call(db, "/api/admin/knowledge/review", {
+        id: "invalid-length", action: "approve", expected_version: 1,
+        transition_id, reason_code: "SOURCE_VERIFIED"
+      });
+      assert.equal(result.response.status, 400, "invalid transition_id case " + index);
+    }
+    assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get("invalid-length").version, 1);
+  } finally { db.close(); }
+});
+
 test("stale expected_version returns 409 and creates no phantom event", async () => {
   const db = makeDb();
   try {
