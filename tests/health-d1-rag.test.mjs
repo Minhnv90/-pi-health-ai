@@ -40,5 +40,8 @@ test("RAG eligibility is explicit and defaults to disabled in the staging migrat
   const migration = await readFile(new URL("../migrations/0002_health_rag_eligibility.sql", import.meta.url), "utf8");
   assert.match(migration, /rag_enabled INTEGER NOT NULL DEFAULT 0/);
   assert.match(migration, /CHECK \(rag_enabled IN \(0, 1\)\)/);
-  assert.match(worker, /approval === "approved" && record\.rag_enabled === true \? 1 : 0/);
+  assert.match(worker, /Self-approval is disabled/);
+  assert.match(worker, /KNOWLEDGE_REVIEWER_TOKEN/);
+  assert.match(worker, /approval_status = 'needs_review'/);
+  assert.match(worker, /field === "rag_enabled" \\? 0/);
 });
