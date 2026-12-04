@@ -114,26 +114,98 @@ async function handleKnowledge(request, env, headers, url) {
     if (!reviewer) return Response.json({ error: "Reviewer identity is not configured." }, { status: 503, headers });
     if (reviewer === safeText(env.KNOWLEDGE_ADMIN_ID, 200)) return Response.json({ error: "Reviewer and submitter identities must be distinct." }, { status: 503, headers });
     if (!id) return Response.json({ error: "id is required." }, { status: 400, headers });
+
     const action = safeText(body.action || "approve", 20);
-    const reason = safeText(body.reason, 500);
-    if (!["approve", "reject", "revoke"].includes(action)) return Response.json({ error: "action must be approve, reject, or revoke." }, { status: 400, headers });
+    const reasonCode = safeText(body.reason_code, 40);
+    const expectedVersion = body.expected_version;
+    const transitionId = body.transition_id;
+    const reasonCodes = new Set([
+      "SOURCE_VERIFIED", "CONTENT_REVIEWED", "SOURCE_INCOMPLETE",
+      "CONTENT_UNSAFE", "POLICY_VIOLATION", "DUPLICATE_RECORD",
+      "REVIEW_REVOKED"
+    ]);
+    const transitions = {
+      approve: { from: "needs_review", to: "approved" },
+      reject: { from: "needs_review", to: "rejected" },
+      revoke: { from: "approved", to: "revoked" }
+    };
+    if (!transitions[action]) return Response.json({ error: "Invalid review action." }, { status: 400, headers });
+    if (!reasonCodes.has(reasonCode)) return Response.json({ error: "Invalid reason_code." }, { status: 400, headers });
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return Response.json({ error: "expected_version must be a positive integer." }, { status: 400, headers });
+    if (typeof transitionId !== "string" || transitionId.length < 1 || transitionId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(transitionId)) {
+      return Response.json({ error: "Invalid transition_id." }, { status: 400, headers });
+    }
+
+    const transition = transitions[action];
+    const toStatus = transition.to;
+    const ragEnabled = action === "approve" && body.rag_enabled === true ? 1 : 0;
+    const eventMatches = (event) =>
+      event.knowledge_id === id &&
+      event.transition_id === transitionId &&
+      Number(event.record_version) === expectedVersion + 1 &&
+      event.from_status === transition.from &&
+      event.to_status === toStatus &&
+      event.action === action &&
+      event.actor_id === reviewer &&
+      event.reason_code === reasonCode;
+
     try {
-      let sql, binds;
-      if (action === "approve") {
-        const ragEnabled = body.rag_enabled === true ? 1 : 0;
-        sql = "UPDATE health_knowledge SET approval_status = 'approved', reviewer = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, rag_enabled = ?, review_action = 'approve', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, review_reason = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'needs_review' AND created_by IS NOT NULL AND created_by <> ? AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''";
-        binds = [reviewer, reviewer, ragEnabled, reviewer, reason, id, reviewer];
-      } else if (action === "reject") {
-        sql = "UPDATE health_knowledge SET approval_status = 'rejected', rag_enabled = 0, reviewer = ?, approved_by = NULL, approved_at = NULL, review_action = 'reject', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, review_reason = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'needs_review' AND created_by IS NOT NULL AND created_by <> ?";
-        binds = [reviewer, reviewer, reason, id, reviewer];
-      } else {
-        sql = "UPDATE health_knowledge SET approval_status = 'revoked', rag_enabled = 0, approved_by = NULL, approved_at = NULL, review_action = 'revoke', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, review_reason = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'approved' AND created_by IS NOT NULL AND created_by <> ?";
-        binds = [reviewer, reason, id, reviewer];
+      // Permission/configuration checks above intentionally precede idempotent replay.
+      const prior = await env.KNOWLEDGE_DB.prepare(
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code FROM health_knowledge_review_events WHERE transition_id = ?"
+      ).bind(transitionId).first();
+      if (prior) {
+        if (eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: ragEnabled === 1 }, { headers });
+        return Response.json({ error: "transition_id has already been used for a different or unauthorized transition." }, { status: 409, headers });
       }
-      const result = await env.KNOWLEDGE_DB.prepare(sql).bind(...binds).run();
-      if (Number(result?.meta?.changes || 0) !== 1) return Response.json({ error: "Record is not eligible for this review action, was already reviewed, or violates reviewer independence." }, { status: 409, headers });
-      return Response.json({ success: true, action, id, reviewer, rag_enabled: action === "approve" && body.rag_enabled === true }, { headers });
+
+      const updateSql = `UPDATE health_knowledge
+        SET approval_status = ?, rag_enabled = ?, reviewer = ?,
+            approved_by = ?, approved_at = CASE WHEN ? = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
+            review_action = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+            review_reason = ?, version = version + 1, last_transition_id = ?,
+            modified_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND version = ? AND approval_status = ?
+          AND created_by IS NOT NULL AND created_by <> ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
+      const update = env.KNOWLEDGE_DB.prepare(updateSql).bind(
+        toStatus, ragEnabled, reviewer,
+        action === "approve" ? reviewer : null, toStatus,
+        action, reviewer, reasonCode, transitionId,
+        id, expectedVersion, transition.from, reviewer
+      );
+      const eventId = crypto.randomUUID();
+      const insert = env.KNOWLEDGE_DB.prepare(`
+        INSERT INTO health_knowledge_review_events
+          (event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, event_at)
+        SELECT ?, id, ?, version, ?, ?, ?, ?, created_by, ?, CURRENT_TIMESTAMP
+        FROM health_knowledge
+        WHERE id = ? AND version = ? AND last_transition_id = ?
+          AND approval_status = ? AND created_by IS NOT NULL AND created_by <> ?
+      `).bind(
+        eventId, transitionId, transition.from, toStatus, action, reviewer,
+        reasonCode, id, expectedVersion + 1, transitionId, toStatus, reviewer
+      );
+
+      const results = await env.KNOWLEDGE_DB.batch([update, insert]);
+      const updateChanges = Number(results?.[0]?.meta?.changes ?? 0);
+      const insertChanges = Number(results?.[1]?.meta?.changes ?? 0);
+      if (updateChanges !== 1) return Response.json({ error: "Record version or source status conflict." }, { status: 409, headers });
+      if (insertChanges !== 1) {
+        // The conditional INSERT is expected to match the row updated in this same D1 batch.
+        // Treat any mismatch as an operational failure; do not report success.
+        return Response.json({ error: "Review audit event could not be confirmed." }, { status: 503, headers });
+      }
+      return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: ragEnabled === 1 }, { headers });
     } catch {
+      // A UNIQUE transition_id collision can occur under concurrent replay. Resolve only
+      // when the committed event exactly matches the authenticated server actor and request.
+      try {
+        const prior = await env.KNOWLEDGE_DB.prepare(
+          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code FROM health_knowledge_review_events WHERE transition_id = ?"
+        ).bind(transitionId).first();
+        if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: ragEnabled === 1 }, { headers });
+        if (prior) return Response.json({ error: "transition_id conflict." }, { status: 409, headers });
+      } catch { /* Return the generic failure below without exposing database details. */ }
       return Response.json({ error: "Review operation failed." }, { status: 503, headers });
     }
   }
