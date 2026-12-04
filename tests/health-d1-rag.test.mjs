@@ -39,5 +39,21 @@ test("RAG eligibility is explicit and defaults to disabled in the staging migrat
   assert.match(worker, /Self-approval is disabled/);
   assert.match(worker, /KNOWLEDGE_REVIEWER_TOKEN/);
   assert.match(worker, /approval_status = 'needs_review'/);
-  assert.match(worker, /field === "rag_enabled" \\? 0/);
+  assert.match(worker, /field === "rag_enabled" \? 0/);
+});
+
+test("new knowledge records default to needs_review and RAG disabled", () => {
+  assert.match(worker, /record\.approval_status \|\| "needs_review"/);
+  assert.match(worker, /field === "rag_enabled" \? 0/);
+});
+
+test("reviewer identity is server-configured, not accepted from request body", () => {
+  assert.match(worker, /safeText\(env\.KNOWLEDGE_REVIEWER_ID, 200\)/);
+  assert.doesNotMatch(worker, /safeText\(body\.reviewer, 200\)/);
+  assert.match(worker, /approved_by = \?, approved_at = CURRENT_TIMESTAMP/);
+});
+
+test("review endpoint only approves pending records and retrieval uses the dual gate", () => {
+  assert.match(worker, /WHERE id = \? AND approval_status = 'needs_review'/);
+  assert.match(worker, /WHERE approval_status = 'approved' AND rag_enabled = 1/);
 });
