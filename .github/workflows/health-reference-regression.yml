@@ -13,7 +13,7 @@ on:
       - 'tests/staging-api-target.test.mjs'
       - 'tests/health-api-safety.test.mjs'
       - 'tests/p0-health-reference-match.test.mjs'
-      - 'tests/health-d1-rag.test.mjs'
+      - 'tests/health-d1-rag.test.mjs'\n      - 'migrations/**'
       - '.github/workflows/health-reference-regression.yml'
   workflow_dispatch:
 permissions:
