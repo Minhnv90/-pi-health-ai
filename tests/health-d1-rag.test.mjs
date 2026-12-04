@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 
 test("D1 retrieval only selects approved HEALTH SI records", () => {
-  assert.match(worker, /WHERE approval_status = 'approved'/);
+  assert.match(worker, /WHERE approval_status = 'approved' AND rag_enabled = 1/);
   assert.match(worker, /env\.KNOWLEDGE_DB\.prepare\(sql\)\.bind\(\.\.\.binds\)\.all\(\)/);
 });
 
@@ -33,4 +33,12 @@ test("health assist response exposes D1 knowledge count and source metadata", ()
 
 test("approved upserts require source metadata and a reviewer", () => {
   assert.match(worker, /Approved health records require source_title, source_organization, an HTTPS source_url, and reviewer/);
+});
+
+
+test("RAG eligibility is explicit and defaults to disabled in the staging migration", async () => {
+  const migration = await readFile(new URL("../migrations/0002_health_rag_eligibility.sql", import.meta.url), "utf8");
+  assert.match(migration, /rag_enabled INTEGER NOT NULL DEFAULT 0/);
+  assert.match(migration, /CHECK \(rag_enabled IN \(0, 1\)\)/);
+  assert.match(worker, /approval === "approved" && record\.rag_enabled === true \? 1 : 0/);
 });
