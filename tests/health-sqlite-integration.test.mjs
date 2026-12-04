@@ -201,3 +201,78 @@ test("two competing reviewer requests against separate SQLite connections yield 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("real SQLite rejects unauthorized review, legacy submitter-less rows, and repeated transitions", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    applyMigrations(db);
+    insertLegacyRow(db);
+    db.prepare("UPDATE health_knowledge SET approval_status = 'needs_review' WHERE id = ?").run("legacy");
+
+    const unauthorized = await call(db, "/api/admin/knowledge/review", {
+      id: "legacy", action: "approve", rag_enabled: true
+    }, ADMIN_TOKEN);
+    assert.equal(unauthorized.response.status, 401);
+
+    const legacyReview = await call(db, "/api/admin/knowledge/review", {
+      id: "legacy", action: "approve", rag_enabled: true
+    }, REVIEWER_TOKEN);
+    assert.equal(legacyReview.response.status, 409);
+    let row = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("legacy");
+    assert.equal(row.approval_status, "needs_review");
+    assert.equal(row.rag_enabled, 0);
+    assert.equal(row.created_by, null);
+
+    const submitted = await call(db, "/api/admin/knowledge/upsert", { record: sample("repeat-review") }, ADMIN_TOKEN);
+    assert.equal(submitted.response.status, 200);
+    const firstReview = await call(db, "/api/admin/knowledge/review", {
+      id: "repeat-review", action: "reject", reason: "Not sufficiently sourced"
+    }, REVIEWER_TOKEN);
+    assert.equal(firstReview.response.status, 200);
+    const secondReview = await call(db, "/api/admin/knowledge/review", {
+      id: "repeat-review", action: "approve", rag_enabled: true
+    }, REVIEWER_TOKEN);
+    assert.equal(secondReview.response.status, 409);
+    row = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("repeat-review");
+    assert.equal(row.approval_status, "rejected");
+    assert.equal(row.rag_enabled, 0);
+    assert.equal(row.review_action, "reject");
+  } finally {
+    db.close();
+  }
+});
+
+test("real SQLite resubmission resets RAG eligibility and retains prior review audit metadata", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    applyMigrations(db);
+    const submitted = await call(db, "/api/admin/knowledge/upsert", { record: sample("audit-retain") }, ADMIN_TOKEN);
+    assert.equal(submitted.response.status, 200);
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "audit-retain", action: "approve", rag_enabled: true, reason: "Verified source"
+    }, REVIEWER_TOKEN);
+    assert.equal(approved.response.status, 200);
+    const before = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("audit-retain");
+
+    const resubmitted = await call(db, "/api/admin/knowledge/upsert", {
+      record: sample("audit-retain", { body: "Updated educational content requiring review." })
+    }, ADMIN_TOKEN);
+    assert.equal(resubmitted.response.status, 200);
+    const after = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("audit-retain");
+    assert.equal(after.approval_status, "needs_review");
+    assert.equal(after.rag_enabled, 0);
+    assert.equal(after.created_by, ADMIN_ID);
+    assert.equal(after.approved_by, before.approved_by);
+    assert.equal(after.approved_at, before.approved_at);
+    assert.equal(after.review_action, "approve");
+    assert.equal(after.reviewed_by, REVIEWER_ID);
+    assert.equal(after.reviewed_at, before.reviewed_at);
+    assert.equal(after.review_reason, "Verified source");
+
+    const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" });
+    assert.equal(hidden.data.count, 0);
+  } finally {
+    db.close();
+  }
+});
