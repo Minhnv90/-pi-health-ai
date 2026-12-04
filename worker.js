@@ -74,6 +74,15 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
+function secureTokenEqual(provided, expected) {
+  const encoder = new TextEncoder();
+  const left = encoder.encode(String(provided ?? ""));
+  const right = encoder.encode(String(expected ?? ""));
+  let difference = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) difference |= (left[i] || 0) ^ (right[i] || 0);
+  return difference === 0;
+}
 async function searchKnowledge(env, question, limit = 5) {
   if (!env.KNOWLEDGE_DB) return [];
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
@@ -97,12 +106,13 @@ async function handleKnowledge(request, env, headers, url) {
   }
   if (url.pathname === "/api/admin/knowledge/review" && request.method === "POST") {
     const auth = request.headers.get("Authorization") || "";
-    if (!env.KNOWLEDGE_REVIEWER_TOKEN || auth !== "Bearer " + env.KNOWLEDGE_REVIEWER_TOKEN || env.KNOWLEDGE_REVIEWER_TOKEN === env.KNOWLEDGE_ADMIN_TOKEN) return Response.json({ error: "Independent reviewer authentication required." }, { status: 401, headers });
+    if (!env.KNOWLEDGE_REVIEWER_TOKEN || !secureTokenEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.KNOWLEDGE_REVIEWER_TOKEN) || secureTokenEqual(env.KNOWLEDGE_REVIEWER_TOKEN, env.KNOWLEDGE_ADMIN_TOKEN || "")) return Response.json({ error: "Independent reviewer authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
     let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
     const id = safeText(body.id, 120);
     const reviewer = safeText(env.KNOWLEDGE_REVIEWER_ID, 200);
     if (!reviewer) return Response.json({ error: "Reviewer identity is not configured." }, { status: 503, headers });
+    if (reviewer === safeText(env.KNOWLEDGE_ADMIN_ID, 200)) return Response.json({ error: "Reviewer and submitter identities must be distinct." }, { status: 503, headers });
     if (!id) return Response.json({ error: "id is required." }, { status: 400, headers });
     const action = safeText(body.action || "approve", 20);
     const reason = safeText(body.reason, 500);
@@ -129,7 +139,7 @@ async function handleKnowledge(request, env, headers, url) {
   }
   if (url.pathname === "/api/admin/knowledge/upsert" && request.method === "POST") {
     const auth = request.headers.get("Authorization") || "";
-    if (!env.KNOWLEDGE_ADMIN_TOKEN || auth !== "Bearer " + env.KNOWLEDGE_ADMIN_TOKEN) return Response.json({ error: "Admin authentication required." }, { status: 401, headers });
+    if (!env.KNOWLEDGE_ADMIN_TOKEN || !secureTokenEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.KNOWLEDGE_ADMIN_TOKEN)) return Response.json({ error: "Admin authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
     let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
     const record = body.record || {};
