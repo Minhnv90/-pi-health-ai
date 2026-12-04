@@ -95,6 +95,23 @@ async function handleKnowledge(request, env, headers, url) {
     const records = await searchKnowledge(env, query, 8);
     return Response.json({ records, count: records.length, mode: "approved_records_keyword_search" }, { headers });
   }
+  if (url.pathname === "/api/admin/knowledge/review" && request.method === "POST") {
+    const auth = request.headers.get("Authorization") || "";
+    if (!env.KNOWLEDGE_REVIEWER_TOKEN || auth !== "Bearer " + env.KNOWLEDGE_REVIEWER_TOKEN || env.KNOWLEDGE_REVIEWER_TOKEN === env.KNOWLEDGE_ADMIN_TOKEN) return Response.json({ error: "Independent reviewer authentication required." }, { status: 401, headers });
+    if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
+    let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+    const id = safeText(body.id, 120);
+    const reviewer = safeText(body.reviewer, 200);
+    if (!id || !reviewer) return Response.json({ error: "id and reviewer are required." }, { status: 400, headers });
+    const ragEnabled = body.rag_enabled === true ? 1 : 0;
+    try {
+      const result = await env.KNOWLEDGE_DB.prepare("UPDATE health_knowledge SET approval_status = 'approved', reviewer = ?, rag_enabled = ?, modified_at = CURRENT_TIMESTAMP WHERE id = ? AND approval_status = 'needs_review' AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''").bind(reviewer, ragEnabled, id).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return Response.json({ error: "Record is not eligible for independent review or was already reviewed." }, { status: 409, headers });
+      return Response.json({ approved: true, id, reviewer, rag_enabled: ragEnabled === 1 }, { headers });
+    } catch {
+      return Response.json({ error: "Review operation failed." }, { status: 503, headers });
+    }
+  }
   if (url.pathname === "/api/admin/knowledge/upsert" && request.method === "POST") {
     const auth = request.headers.get("Authorization") || "";
     if (!env.KNOWLEDGE_ADMIN_TOKEN || auth !== "Bearer " + env.KNOWLEDGE_ADMIN_TOKEN) return Response.json({ error: "Admin authentication required." }, { status: 401, headers });
@@ -105,6 +122,7 @@ async function handleKnowledge(request, env, headers, url) {
     const title = safeText(record.title, 300);
     const content = safeText(record.body, 20000);
     const approval = safeText(record.approval_status || "draft", 30);
+    if (approval === "approved") return Response.json({ error: "Self-approval is disabled. Submit as needs_review for independent reviewer approval." }, { status: 403, headers });
     if (!id || !title || !content) return Response.json({ error: "id, title and body are required." }, { status: 400, headers });
     if (!APPROVAL_STATES.includes(approval)) return Response.json({ error: "Invalid approval_status." }, { status: 400, headers });
     if (approval === "approved") {
@@ -113,12 +131,12 @@ async function handleKnowledge(request, env, headers, url) {
         return Response.json({ error: "Approved health records require source_title, source_organization, an HTTPS source_url, and reviewer." }, { status: 400, headers });
       }
     }
-    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? (approval === "approved" && record.rag_enabled === true ? 1 : 0) : safeText(record[field], field === "body" ? 20000 : 4000));
+    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? 0 : field === "reviewer" ? "" : safeText(record[field], field === "body" ? 20000 : 4000));
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
     const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id").map(field => field + "=excluded." + field).join(",");
     const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", modified_at=CURRENT_TIMESTAMP";
     await env.KNOWLEDGE_DB.prepare(sql).bind(...values).run();
-    return Response.json({ saved: true, id, approval_status: approval, rag_enabled: approval === "approved" && record.rag_enabled === true }, { headers });
+    return Response.json({ saved: true, id, approval_status: approval, rag_enabled: false }, { headers });
   }
   return null;
 }
