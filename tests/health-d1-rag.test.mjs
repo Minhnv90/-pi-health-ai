@@ -228,3 +228,20 @@ test("upserting an existing approved record resets it to needs_review and clears
   assert.equal(row.reviewed_by, REVIEWER_ID);
   assert.equal(row.created_by, ADMIN_ID);
 });
+
+
+test("admin token cannot invoke reviewer actions and colliding configured identities fail closed", async () => {
+  const db = makeDb([sample("guard", { created_by: ADMIN_ID })]);
+  const adminAsReviewer = await call(db, "/api/admin/knowledge/review", { id: "guard", action: "approve" }, ADMIN_TOKEN);
+  assert.equal(adminAsReviewer.response.status, 401);
+  const collision = await call(db, "/api/admin/knowledge/review", { id: "guard", action: "approve" }, REVIEWER_TOKEN, { KNOWLEDGE_REVIEWER_ID: ADMIN_ID });
+  assert.equal(collision.response.status, 503);
+  assert.equal(db.records.get("guard").approval_status, "needs_review");
+});
+
+test("upsert refuses to run without a server-side submitter identity", async () => {
+  const db = makeDb();
+  const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("missing-admin-id") }, ADMIN_TOKEN, { KNOWLEDGE_ADMIN_ID: "" });
+  assert.equal(result.response.status, 503);
+  assert.equal(db.records.size, 0);
+});
