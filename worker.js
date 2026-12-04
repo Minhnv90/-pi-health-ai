@@ -159,6 +159,15 @@ async function handleKnowledge(request, env, headers, url) {
         return Response.json({ error: "transition_id has already been used for a different or unauthorized transition." }, { status: 409, headers });
       }
 
+      const current = await env.KNOWLEDGE_DB.prepare(
+        "SELECT version, approval_status, created_by, source_title, source_organization, source_url, body FROM health_knowledge WHERE id = ?"
+      ).bind(id).first();
+      if (!current || Number(current.version) !== expectedVersion || current.approval_status !== transition.from ||
+          !current.created_by || current.created_by === reviewer ||
+          (action === "approve" && (!current.source_title || !current.source_organization || !String(current.source_url || "").startsWith("https://") || !String(current.body || "").trim()))) {
+        return Response.json({ error: "Record version, status, reviewer independence, or source eligibility conflict." }, { status: 409, headers });
+      }
+
       const updateSql = `UPDATE health_knowledge
         SET approval_status = ?, rag_enabled = ?, reviewer = ?,
             approved_by = ?, approved_at = CASE WHEN ? = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
@@ -208,6 +217,12 @@ async function handleKnowledge(request, env, headers, url) {
         ).bind(transitionId).first();
         if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: ragEnabled === 1 }, { headers });
         if (prior) return Response.json({ error: "transition_id conflict." }, { status: 409, headers });
+        const current = await env.KNOWLEDGE_DB.prepare(
+          "SELECT version, approval_status FROM health_knowledge WHERE id = ?"
+        ).bind(id).first();
+        if (!current || Number(current.version) !== expectedVersion || current.approval_status !== transition.from) {
+          return Response.json({ error: "Record version or source status conflict." }, { status: 409, headers });
+        }
       } catch { /* Return the generic failure below without exposing database details. */ }
       return Response.json({ error: "Review operation failed." }, { status: 503, headers });
     }
