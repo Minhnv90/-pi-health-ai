@@ -106,6 +106,8 @@ test("migration adds versioning, append-only event table, index and triggers", (
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?").get("idx_health_review_events_knowledge_version"));
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get("health_review_events_no_update"));
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get("health_review_events_no_delete"));
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get("health_review_batch_guard_requires_event"));
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get("health_review_batch_guard_auto_cleanup"));
   } finally { db.close(); }
 });
 
@@ -229,6 +231,22 @@ test("SQLite batch rolls back the knowledge update when event insertion raises a
   } finally { db.close(); }
 });
 
+test("zero-row event INSERT is converted to SQL error and rolls back the preceding UPDATE", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "zero-event");
+    db.exec("CREATE TRIGGER ignore_review_event BEFORE INSERT ON health_knowledge_review_events BEGIN SELECT RAISE(IGNORE); END;");
+    const result = await call(db, "/api/admin/knowledge/review", {
+      id: "zero-event", action: "approve", expected_version: 1,
+      transition_id: "transition_zero_event_001", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(result.response.status, 503);
+    const row = db.prepare("SELECT version, approval_status, last_transition_id FROM health_knowledge WHERE id=?").get("zero-event");
+    assert.deepEqual({ ...row }, { version: 1, approval_status: "needs_review", last_transition_id: null });
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_batch_guard").get().n, 0);
+  } finally { db.close(); }
+});
 test("append-only triggers reject UPDATE and DELETE of review events", async () => {
   const db = makeDb();
   try {

@@ -128,7 +128,9 @@ function makeDb(seed = []) {
           record_version:recordVersion, from_status:from, to_status:to,
           action:eventAction, actor_id:actor, author_id:current.created_by, reason_code:code
         });
-        return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+        const guardId = statements[2].values[0];
+        if (!events.has(guardId)) throw new Error("Synthetic batch guard found no event");
+        return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
       } catch (error) {
         records.clear(); for (const [k,v] of beforeRecords) records.set(k,v);
         events.clear(); for (const [k,v] of beforeEvents) events.set(k,v);
