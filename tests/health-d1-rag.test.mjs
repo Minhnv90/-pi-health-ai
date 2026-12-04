@@ -7,9 +7,11 @@ const ADMIN_TOKEN = "admin-test-token";
 const REVIEWER_TOKEN = "reviewer-test-token";
 const ADMIN_ID = "submitter-01";
 const REVIEWER_ID = "reviewer-02";
+let testTransitionCounter = 0;
 
 function makeDb(seed = []) {
-  const records = new Map(seed.map(row => [row.id, structuredClone(row)]));
+  const records = new Map(seed.map(row => [row.id, { version: 1, last_transition_id: null, ...structuredClone(row) }]));
+  const events = new Map();
   let calls = 0;
   return {
     records,
@@ -18,6 +20,11 @@ function makeDb(seed = []) {
       return {
         bind(...values) {
           return {
+            sql, values,
+            async first() {
+              if (sql.includes("FROM health_knowledge_review_events")) return events.get(values[0]) || null;
+              throw new Error("Unexpected SQL in test D1 mock: " + sql);
+            },
             async run() {
               calls++;
               if (sql.startsWith("INSERT INTO health_knowledge")) {
@@ -94,6 +101,39 @@ function makeDb(seed = []) {
           };
         }
       };
+    },
+    async batch(statements) {
+      const beforeRecords = new Map([...records].map(([k,v]) => [k, structuredClone(v)]));
+      const beforeEvents = new Map([...events].map(([k,v]) => [k, structuredClone(v)]));
+      try {
+        const update = statements[0], insert = statements[1];
+        const v = update.values;
+        const [toStatus, ragEnabled, reviewer, approvedBy, , action, reviewedBy, reasonCode, transitionId, id, expectedVersion, fromStatus] = v;
+        const row = records.get(id);
+        const eligible = row && row.version === expectedVersion && row.approval_status === fromStatus && row.created_by && row.created_by !== reviewer &&
+          (action !== "approve" || (row.source_title && row.source_organization && row.source_url?.startsWith("https://") && row.body?.trim()));
+        if (!eligible) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+        Object.assign(row, {
+          approval_status: toStatus, rag_enabled: ragEnabled, reviewer,
+          approved_by: approvedBy, approved_at: action === "approve" ? "synthetic-time" : null,
+          review_action: action, reviewed_by: reviewedBy, reviewed_at: "synthetic-time",
+          review_reason: reasonCode, version: row.version + 1, last_transition_id: transitionId
+        });
+        const x = insert.values;
+        const [eventId, tId, from, to, eventAction, actor, code, knowledgeId, recordVersion, lastId, finalStatus, authorCheck] = x;
+        const current = records.get(knowledgeId);
+        if (!current || current.version !== recordVersion || current.last_transition_id !== lastId || current.approval_status !== finalStatus || current.created_by === authorCheck || events.has(tId)) throw new Error("Synthetic event insert failed");
+        events.set(tId, {
+          event_id:eventId, knowledge_id:knowledgeId, transition_id:tId,
+          record_version:recordVersion, from_status:from, to_status:to,
+          action:eventAction, actor_id:actor, author_id:current.created_by, reason_code:code
+        });
+        return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      } catch (error) {
+        records.clear(); for (const [k,v] of beforeRecords) records.set(k,v);
+        events.clear(); for (const [k,v] of beforeEvents) events.set(k,v);
+        throw error;
+      }
     }
   };
 }
@@ -111,6 +151,13 @@ function makeEnv(db, overrides = {}) {
 }
 
 async function call(db, path, body, token, overrides = {}) {
+  if (path === "/api/admin/knowledge/review" && body?.id) {
+    const row = db.records.get(body.id);
+    const action = body.action || "approve";
+    body = { ...body, expected_version: body.expected_version ?? row?.version ?? 1,
+      transition_id: body.transition_id ?? ("legacy_" + action + "_" + body.id + "_" + (++testTransitionCounter)),
+      reason_code: body.reason_code ?? (action === "approve" ? "SOURCE_VERIFIED" : action === "reject" ? "SOURCE_INCOMPLETE" : "REVIEW_REVOKED") };
+  }
   const headers = { Origin: ORIGIN, "Content-Type": "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
   const request = new Request("https://health-si.test" + path, {

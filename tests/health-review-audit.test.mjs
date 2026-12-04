@@ -28,6 +28,7 @@ function d1(db) {
       return {
         bind(...values) {
           return {
+            sql, values,
             async run() {
               const result = db.prepare(sql).run(...values);
               return { meta: { changes: Number(result.changes) } };
@@ -143,7 +144,7 @@ test("invalid reason code, version and transition syntax fail before a write", a
       assert.equal(result.response.status, 400);
     }
     const row = db.prepare("SELECT version, approval_status FROM health_knowledge WHERE id=?").get("invalid-fields");
-    assert.deepEqual(row, { version: 1, approval_status: "needs_review" });
+    assert.deepEqual({ ...row }, { version: 1, approval_status: "needs_review" });
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 0);
   } finally { db.close(); }
 });
@@ -223,7 +224,7 @@ test("SQLite batch rolls back the knowledge update when event insertion raises a
     });
     assert.equal(result.response.status, 503);
     const row = db.prepare("SELECT version, approval_status, last_transition_id FROM health_knowledge WHERE id=?").get("rollback");
-    assert.deepEqual(row, { version: 1, approval_status: "needs_review", last_transition_id: null });
+    assert.deepEqual({ ...row }, { version: 1, approval_status: "needs_review", last_transition_id: null });
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 0);
   } finally { db.close(); }
 });

@@ -18,7 +18,8 @@ function applyMigrations(db) {
     "migrations/0001_knowledge.sql",
     "migrations/0002_health_rag_eligibility.sql",
     "migrations/0003_health_review_audit.sql",
-    "migrations/0004_health_review_lifecycle.sql"
+    "migrations/0004_health_review_lifecycle.sql",
+    "migrations/0005_health_review_events.sql"
   ]) {
     db.exec(readFileSync(join(root, file), "utf8"));
   }
@@ -30,6 +31,8 @@ function d1(db) {
       return {
         bind(...values) {
           return {
+            sql, values,
+            async first() { return db.prepare(sql).get(...values) ?? null; },
             async run() {
               const result = db.prepare(sql).run(...values);
               return { meta: { changes: Number(result.changes) } };
@@ -40,6 +43,20 @@ function d1(db) {
           };
         }
       };
+    },
+    async batch(statements) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const results = statements.map(statement => {
+          const result = db.prepare(statement.sql).run(...statement.values);
+          return { meta: { changes: Number(result.changes) } };
+        });
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
     }
   };
 }
@@ -55,7 +72,15 @@ function env(db) {
   };
 }
 
+let syntheticTransitionCounter = 0;
 async function call(db, path, body, token) {
+  if (path === "/api/admin/knowledge/review" && body?.id) {
+    const current = db.prepare("SELECT version FROM health_knowledge WHERE id=?").get(body.id);
+    const action = body.action || "approve";
+    body = { ...body, expected_version: body.expected_version ?? current?.version ?? 1,
+      transition_id: body.transition_id ?? ("legacy_" + action + "_" + body.id + "_" + (++syntheticTransitionCounter)),
+      reason_code: body.reason_code ?? (action === "approve" ? "SOURCE_VERIFIED" : action === "reject" ? "SOURCE_INCOMPLETE" : "REVIEW_REVOKED") };
+  }
   const headers = { Origin: ORIGIN, "Content-Type": "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
   const request = new Request("https://health-si.test" + path, {
