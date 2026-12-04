@@ -71,7 +71,7 @@ const cors = (request, env) => {
 
 
 const KNOWLEDGE_TABLE = "health_knowledge";
-const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","reviewer","review_due_at","tags"];
+const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","review_due_at","tags"];
 const APPROVAL_STATES = ["draft","needs_review","approved","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 async function searchKnowledge(env, question, limit = 5) {
@@ -79,7 +79,7 @@ async function searchKnowledge(env, question, limit = 5) {
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
   const binds = [];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
@@ -113,12 +113,12 @@ async function handleKnowledge(request, env, headers, url) {
         return Response.json({ error: "Approved health records require source_title, source_organization, an HTTPS source_url, and reviewer." }, { status: 400, headers });
       }
     }
-    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : safeText(record[field], field === "body" ? 20000 : 4000));
+    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? (approval === "approved" && record.rag_enabled === true ? 1 : 0) : safeText(record[field], field === "body" ? 20000 : 4000));
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
     const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id").map(field => field + "=excluded." + field).join(",");
     const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", modified_at=CURRENT_TIMESTAMP";
     await env.KNOWLEDGE_DB.prepare(sql).bind(...values).run();
-    return Response.json({ saved: true, id, approval_status: approval }, { headers });
+    return Response.json({ saved: true, id, approval_status: approval, rag_enabled: approval === "approved" && record.rag_enabled === true }, { headers });
   }
   return null;
 }
