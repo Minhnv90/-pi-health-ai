@@ -142,15 +142,16 @@ async function handleKnowledge(request, env, headers, url) {
       event.to_status === toStatus &&
       event.action === action &&
       event.actor_id === reviewer &&
-      event.reason_code === reasonCode;
+      event.reason_code === reasonCode &&
+      Number(event.rag_enabled) === ragEnabled;
 
     try {
       // Permission/configuration checks above intentionally precede idempotent replay.
       const prior = await env.KNOWLEDGE_DB.prepare(
-        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code FROM health_knowledge_review_events WHERE transition_id = ?"
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
       ).bind(transitionId).first();
       if (prior) {
-        if (eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: ragEnabled === 1 }, { headers });
+        if (eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
         return Response.json({ error: "transition_id has already been used for a different or unauthorized transition." }, { status: 409, headers });
       }
 
@@ -180,14 +181,14 @@ async function handleKnowledge(request, env, headers, url) {
       const eventId = crypto.randomUUID();
       const insert = env.KNOWLEDGE_DB.prepare(`
         INSERT INTO health_knowledge_review_events
-          (event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, event_at)
-        SELECT ?, id, ?, version, ?, ?, ?, ?, created_by, ?, CURRENT_TIMESTAMP
+          (event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled, event_at)
+        SELECT ?, id, ?, version, ?, ?, ?, ?, created_by, ?, ?, CURRENT_TIMESTAMP
         FROM health_knowledge
         WHERE id = ? AND version = ? AND last_transition_id = ?
           AND approval_status = ? AND created_by IS NOT NULL AND created_by <> ?
       `).bind(
         eventId, transitionId, transition.from, toStatus, action, reviewer,
-        reasonCode, id, expectedVersion + 1, transitionId, toStatus, reviewer
+        reasonCode, ragEnabled, id, expectedVersion + 1, transitionId, toStatus, reviewer
       );
 
       // The guard trigger converts a zero-row audit INSERT into an SQL error so the batch rolls back.
@@ -202,15 +203,15 @@ async function handleKnowledge(request, env, headers, url) {
       if (insertChanges !== 1 || assertionChanges !== 1) {
         return Response.json({ error: "Review audit event could not be confirmed." }, { status: 503, headers });
       }
-      return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: ragEnabled === 1 }, { headers });
+      return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
     } catch {
       // A UNIQUE transition_id collision can occur under concurrent replay. Resolve only
       // when the committed event exactly matches the authenticated server actor and request.
       try {
         const prior = await env.KNOWLEDGE_DB.prepare(
-          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code FROM health_knowledge_review_events WHERE transition_id = ?"
+          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
         ).bind(transitionId).first();
-        if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: ragEnabled === 1 }, { headers });
+        if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
         if (prior) return Response.json({ error: "transition_id conflict." }, { status: 409, headers });
         const current = await env.KNOWLEDGE_DB.prepare(
           "SELECT version, approval_status FROM health_knowledge WHERE id = ?"
