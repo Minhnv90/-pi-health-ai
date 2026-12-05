@@ -124,13 +124,13 @@ function makeDb(seed = []) {
           review_reason: reasonCode, version: row.version + 1, last_transition_id: transitionId
         });
         const x = insert.values;
-        const [eventId, tId, from, to, eventAction, actor, code, knowledgeId, recordVersion, lastId, finalStatus, authorCheck] = x;
+        const [eventId, tId, from, to, eventAction, actor, code, ragEnabled, knowledgeId, recordVersion, lastId, finalStatus, authorCheck] = x;
         const current = records.get(knowledgeId);
         if (!current || current.version !== recordVersion || current.last_transition_id !== lastId || current.approval_status !== finalStatus || current.created_by === authorCheck || events.has(tId)) throw new Error("Synthetic event insert failed");
         events.set(tId, {
           event_id:eventId, knowledge_id:knowledgeId, transition_id:tId,
           record_version:recordVersion, from_status:from, to_status:to,
-          action:eventAction, actor_id:actor, author_id:current.created_by, reason_code:code
+          action:eventAction, actor_id:actor, author_id:current.created_by, reason_code:code, rag_enabled:ragEnabled
         });
         const guardId = statements[2].values[0];
         if (!events.has(guardId)) throw new Error("Synthetic batch guard found no event");
