@@ -224,14 +224,20 @@ test("same authorized transition_id replay is idempotent; mismatched replay is r
   const db = makeDb();
   try {
     await submit(db, "idempotent");
-    const request = { id: "idempotent", action: "approve", expected_version: 1, transition_id: "transition_replay_001", reason_code: "CONTENT_REVIEWED" };
+    const request = { id: "idempotent", action: "approve", rag_enabled: false, expected_version: 1, transition_id: "transition_replay_001", reason_code: "CONTENT_REVIEWED" };
     const first = await call(db, "/api/admin/knowledge/review", request);
     const replay = await call(db, "/api/admin/knowledge/review", request);
+    const mismatchedRagReplay = await call(db, "/api/admin/knowledge/review", { ...request, rag_enabled: true });
     const mismatch = await call(db, "/api/admin/knowledge/review", { ...request, reason_code: "SOURCE_VERIFIED" });
     assert.equal(first.response.status, 200);
+    assert.equal(first.data.rag_enabled, false);
     assert.equal(replay.response.status, 200);
     assert.equal(replay.data.idempotent_replay, true);
+    assert.equal(replay.data.rag_enabled, false);
+    assert.equal(mismatchedRagReplay.response.status, 409);
     assert.equal(mismatch.response.status, 409);
+    assert.equal(db.prepare("SELECT rag_enabled FROM health_knowledge WHERE id=?").get("idempotent").rag_enabled, 0);
+    assert.equal(db.prepare("SELECT rag_enabled FROM health_knowledge_review_events WHERE transition_id=?").get("transition_replay_001").rag_enabled, 0);
     assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get("idempotent").version, 2);
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 1);
   } finally { db.close(); }
