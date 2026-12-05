@@ -203,7 +203,7 @@ async function handleKnowledge(request, env, headers, url) {
       if (insertChanges !== 1 || assertionChanges !== 1) {
         return Response.json({ error: "Review audit event could not be confirmed." }, { status: 503, headers });
       }
-      return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
+      return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: ragEnabled === 1 }, { headers });
     } catch {
       // A UNIQUE transition_id collision can occur under concurrent replay. Resolve only
       // when the committed event exactly matches the authenticated server actor and request.
