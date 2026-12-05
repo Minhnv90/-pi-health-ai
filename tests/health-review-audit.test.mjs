@@ -230,6 +230,7 @@ test("same authorized transition_id replay is idempotent; mismatched replay is r
     const mismatchedRagReplay = await call(db, "/api/admin/knowledge/review", { ...request, rag_enabled: true });
     const mismatch = await call(db, "/api/admin/knowledge/review", { ...request, reason_code: "SOURCE_VERIFIED" });
     assert.equal(first.response.status, 200);
+    assert.equal(first.data.idempotent_replay, false);
     assert.equal(first.data.rag_enabled, false);
     assert.equal(replay.response.status, 200);
     assert.equal(replay.data.idempotent_replay, true);
