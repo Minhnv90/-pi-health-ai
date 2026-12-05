@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS health_knowledge_review_events (
     'DUPLICATE_RECORD',
     'REVIEW_REVOKED'
   )),
+  rag_enabled INTEGER NOT NULL DEFAULT 0 CHECK (rag_enabled IN (0, 1)),
   event_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
