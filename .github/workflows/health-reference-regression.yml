@@ -11,7 +11,7 @@ on:
       - '.github/workflows/health-reference-regression.yml'
   push:
     branches:
-      - staging/si-health-review
+      - staging/ipdr-health-review
       - staging/si-handover
       - fix/health-reference-match-regression-20261201
       - fix/health-reference-folding-20261201
