@@ -111,6 +111,24 @@ test("migration adds versioning, append-only event table, index and triggers", (
   } finally { db.close(); }
 });
 
+
+test("review API rejects each missing required concurrency and audit field before any write", async () => {
+  const required = ["expected_version","transition_id","reason_code"];
+  for (const missingField of required) {
+    const db=makeDb();
+    try {
+      await submit(db,"missing-"+missingField);
+      const payload={id:"missing-"+missingField,action:"approve",expected_version:1,transition_id:"strict_"+missingField,reason_code:"SOURCE_VERIFIED"};
+      delete payload[missingField];
+      const result=await call(db,"/api/admin/knowledge/review",payload);
+      assert.equal(result.response.status,400,"must reject missing "+missingField);
+      const row=db.prepare("SELECT version,approval_status FROM health_knowledge WHERE id=?").get(payload.id);
+      assert.deepEqual({...row},{version:1,approval_status:"needs_review"});
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM health_knowledge_review_events WHERE knowledge_id=?").get(payload.id).n,0);
+    } finally { db.close(); }
+  }
+});
+
 test("review transition writes version 2 and exactly one immutable audit event", async () => {
   const db = makeDb();
   try {
@@ -321,5 +339,27 @@ test("append-only triggers reject UPDATE and DELETE of review events", async () 
     assert.throws(() => db.prepare("UPDATE health_knowledge_review_events SET reason_code='POLICY_VIOLATION'").run(), /append-only/);
     assert.throws(() => db.prepare("DELETE FROM health_knowledge_review_events").run(), /append-only/);
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 1);
+  } finally { db.close(); }
+});
+
+
+test("100-round concurrency stress: exactly one CAS winner and one audit event per record", async () => {
+  const db = makeDb();
+  try {
+    for (let round = 1; round <= 100; round++) {
+      const id = "stress-" + round;
+      await submit(db, id);
+      const requests = ["a", "b"].map(suffix =>
+        call(db, "/api/admin/knowledge/review", {
+          id, action: "approve", expected_version: 1,
+          transition_id: "stress_" + round + "_" + suffix,
+          reason_code: "SOURCE_VERIFIED"
+        })
+      );
+      const results = await Promise.all(requests);
+      assert.deepEqual(results.map(x => x.response.status).sort(), [200, 409], "round " + round);
+      assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get(id).version, 2, "version round " + round);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events WHERE knowledge_id=?").get(id).n, 1, "audit round " + round);
+    }
   } finally { db.close(); }
 });

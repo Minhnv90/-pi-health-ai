@@ -3,6 +3,7 @@ on:
   pull_request:
     branches:
       - staging/si-handover
+      - staging/ipdr-health-review
     paths:
       - 'worker.js'
       - 'wrangler.toml'
@@ -16,6 +17,7 @@ on:
       - fix/health-reference-match-regression-20261201
       - fix/health-reference-folding-20261201
       - fix/health-rag-gate-staging-20261204
+      - test/ipdr-v103-required-review-fields
     paths:
       - 'worker.js'
       - 'wrangler.toml'
