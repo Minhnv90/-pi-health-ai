@@ -75,6 +75,20 @@ function env(db, overrides = {}) {
   };
 }
 
+function makeRateLimiter(maxRequests = 30) {
+  let calls = 0;
+  const keys = [];
+  return {
+    keys,
+    get calls() { return calls; },
+    async limit({ key }) {
+      calls += 1;
+      keys.push(key);
+      return { success: calls <= maxRequests };
+    }
+  };
+}
+
 async function call(db, path, body, token = REVIEWER_TOKEN, overrides = {}) {
   const headers = { Origin: ORIGIN, "Content-Type": "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
@@ -430,7 +444,7 @@ test("H-07 replay rejects a changed record author and still accepts an exact aut
   } finally { db.close(); }
 });
 
-test("H-06 knowledge search is default-deny and requires a dedicated search token", async () => {
+test("H-06 knowledge search is default-deny, authenticated and rate limited", async () => {
   const db = makeDb();
   try {
     await submit(db, "search-approved");
@@ -446,20 +460,64 @@ test("H-06 knowledge search is default-deny and requires a dedicated search toke
     });
     assert.equal(approvedNoRag.response.status, 200);
 
-    const missing = await call(db, "/api/knowledge/search", { query: "Synthetic" }, null);
-    const wrong = await call(db, "/api/knowledge/search", { query: "Synthetic" }, "wrong-search-token");
-    const reusedAdmin = await call(db, "/api/knowledge/search", { query: "Synthetic" }, ADMIN_TOKEN, { KNOWLEDGE_SEARCH_TOKEN: ADMIN_TOKEN });
+    const limiter = makeRateLimiter(30);
+    const missing = await call(db, "/api/knowledge/search", { query: "Synthetic" }, null, { SEARCH_RATE_LIMITER: limiter });
+    const wrong = await call(db, "/api/knowledge/search", { query: "Synthetic" }, "wrong-search-token", { SEARCH_RATE_LIMITER: limiter });
+    const reusedAdmin = await call(db, "/api/knowledge/search", { query: "Synthetic" }, ADMIN_TOKEN, { KNOWLEDGE_SEARCH_TOKEN: ADMIN_TOKEN, SEARCH_RATE_LIMITER: limiter });
     const missingConfig = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { KNOWLEDGE_SEARCH_TOKEN: "" });
+    const noLimiter = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN);
     assert.equal(missing.response.status, 401);
     assert.equal(wrong.response.status, 401);
+    assert.equal("records" in missing.data, false);
+    assert.equal("records" in wrong.data, false);
     assert.equal(reusedAdmin.response.status, 503);
     assert.equal(missingConfig.response.status, 503);
+    assert.equal(noLimiter.response.status, 503);
+    assert.equal(limiter.calls, 0, "unauthenticated requests must not consume rate-limit quota");
 
-    const valid = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN);
+    const valid = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
     assert.equal(valid.response.status, 200);
     assert.equal(valid.data.count, 1);
     assert.equal(valid.data.records[0].id, "search-approved");
     assert.equal(valid.data.records[0].approval_status, "approved");
     assert.equal(valid.data.records[0].rag_enabled, 1);
+    assert.equal(limiter.calls, 1);
+    assert.equal(limiter.keys[0].includes(SEARCH_TOKEN), false, "raw credential must not be used as limiter key");
+  } finally { db.close(); }
+});
+
+test("H-06 returns 429 after the configured limit and never exposes search results", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "rate-limit-approved");
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "rate-limit-approved", action: "approve", rag_enabled: true,
+      expected_version: 1, transition_id: "rate_limit_approve_001", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approved.response.status, 200);
+
+    const limiter = makeRateLimiter(2);
+    const first = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    const second = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    const exceeded = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    assert.equal(first.response.status, 200);
+    assert.equal(second.response.status, 200);
+    assert.equal(exceeded.response.status, 429);
+    assert.deepEqual(exceeded.data, { error: "Search rate limit exceeded." });
+    assert.equal("records" in exceeded.data, false);
+    assert.equal("count" in exceeded.data, false);
+    assert.equal(limiter.calls, 3);
+    assert.equal(new Set(limiter.keys).size, 1, "same dedicated token must share one rate-limit bucket");
+  } finally { db.close(); }
+});
+
+test("H-06 fails closed when the rate-limit binding errors", async () => {
+  const db = makeDb();
+  try {
+    const brokenLimiter = { async limit() { throw new Error("synthetic limiter unavailable"); } };
+    const result = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: brokenLimiter });
+    assert.equal(result.response.status, 503);
+    assert.equal("records" in result.data, false);
+    assert.equal("count" in result.data, false);
   } finally { db.close(); }
 });
