@@ -108,6 +108,23 @@ async function handleKnowledge(request, env, headers, url) {
       return Response.json({ error: "Independent search authentication is not configured." }, { status: 503, headers });
     }
     if (!secureTokenEqual(suppliedToken, searchToken)) return Response.json({ error: "Search authentication required." }, { status: 401, headers });
+    // Require Cloudflare's native Rate Limiting binding. Never fall back to isolate-local
+    // counters: they reset across isolates and do not provide dependable shared enforcement.
+    const searchLimiter = env.SEARCH_RATE_LIMITER;
+    if (!searchLimiter || typeof searchLimiter.limit !== "function") {
+      return Response.json({ error: "Search rate limiting is not configured." }, { status: 503, headers });
+    }
+    try {
+      // Hash the dedicated credential before using it as a limiter key; never store the raw token.
+      const limiterKey = await sha256Hex("health-si:knowledge-search:" + suppliedToken);
+      const rate = await searchLimiter.limit({ key: limiterKey });
+      if (!rate || rate.success !== true) {
+        return Response.json({ error: "Search rate limit exceeded." }, { status: 429, headers });
+      }
+    } catch {
+      // Fail closed if the rate-limiting service is unavailable or misconfigured.
+      return Response.json({ error: "Search rate limiting is unavailable." }, { status: 503, headers });
+    }
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
     let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
     const query = safeText(body.query, 1000);
