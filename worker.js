@@ -71,7 +71,7 @@ const cors = (request, env) => {
 
 
 const KNOWLEDGE_TABLE = "health_knowledge";
-const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
+const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason","version","last_transition_id","last_submission_id"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 function secureTokenEqual(provided, expected) {
@@ -82,6 +82,10 @@ function secureTokenEqual(provided, expected) {
   const length = Math.max(left.length, right.length);
   for (let i = 0; i < length; i++) difference |= (left[i] || 0) ^ (right[i] || 0);
   return difference === 0;
+}
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 async function searchKnowledge(env, question, limit = 5) {
   if (!env.KNOWLEDGE_DB) return [];
@@ -97,6 +101,13 @@ async function searchKnowledge(env, question, limit = 5) {
 }
 async function handleKnowledge(request, env, headers, url) {
   if (url.pathname === "/api/knowledge/search" && request.method === "POST") {
+    const auth = request.headers.get("Authorization") || "";
+    const suppliedToken = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    const searchToken = String(env.KNOWLEDGE_SEARCH_TOKEN || "");
+    if (!searchToken || secureTokenEqual(searchToken, env.KNOWLEDGE_ADMIN_TOKEN || "") || secureTokenEqual(searchToken, env.KNOWLEDGE_REVIEWER_TOKEN || "")) {
+      return Response.json({ error: "Independent search authentication is not configured." }, { status: 503, headers });
+    }
+    if (!secureTokenEqual(suppliedToken, searchToken)) return Response.json({ error: "Search authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
     let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
     const query = safeText(body.query, 1000);
@@ -126,7 +137,7 @@ async function handleKnowledge(request, env, headers, url) {
     };
     if (!transitions[action]) return Response.json({ error: "Invalid review action." }, { status: 400, headers });
     if (!transitions[action].reasonCodes.has(reasonCode)) return Response.json({ error: "reason_code is not allowed for this action." }, { status: 400, headers });
-    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return Response.json({ error: "expected_version must be a positive integer." }, { status: 400, headers });
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion >= Number.MAX_SAFE_INTEGER) return Response.json({ error: "expected_version must be a positive safe integer below Number.MAX_SAFE_INTEGER." }, { status: 400, headers });
     if (typeof transitionId !== "string" || transitionId.length < 1 || transitionId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(transitionId)) {
       return Response.json({ error: "Invalid transition_id." }, { status: 400, headers });
     }
@@ -134,32 +145,34 @@ async function handleKnowledge(request, env, headers, url) {
     const transition = transitions[action];
     const toStatus = transition.to;
     const ragEnabled = action === "approve" && body.rag_enabled === true ? 1 : 0;
-    const eventMatches = (event) =>
-      event.knowledge_id === id &&
-      event.transition_id === transitionId &&
-      Number(event.record_version) === expectedVersion + 1 &&
-      event.from_status === transition.from &&
-      event.to_status === toStatus &&
-      event.action === action &&
-      event.actor_id === reviewer &&
-      event.reason_code === reasonCode &&
-      Number(event.rag_enabled) === ragEnabled;
-
     try {
-      // Permission/configuration checks above intentionally precede idempotent replay.
+      const current = await env.KNOWLEDGE_DB.prepare(
+        "SELECT version, approval_status, created_by, source_title, source_organization, source_url, body FROM health_knowledge WHERE id = ?"
+      ).bind(id).first();
+      const authorId = safeText(current?.created_by, 200);
+      const eventMatches = (event) =>
+        event.knowledge_id === id &&
+        event.transition_id === transitionId &&
+        Number(event.record_version) === expectedVersion + 1 &&
+        event.from_status === transition.from &&
+        event.to_status === toStatus &&
+        event.action === action &&
+        event.actor_id === reviewer &&
+        event.author_id === authorId &&
+        event.reason_code === reasonCode &&
+        Number(event.rag_enabled) === ragEnabled;
+
+      // Permission and record-author checks precede idempotent replay.
       const prior = await env.KNOWLEDGE_DB.prepare(
-        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
       ).bind(transitionId).first();
       if (prior) {
         if (eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
         return Response.json({ error: "transition_id has already been used for a different or unauthorized transition." }, { status: 409, headers });
       }
 
-      const current = await env.KNOWLEDGE_DB.prepare(
-        "SELECT version, approval_status, created_by, source_title, source_organization, source_url, body FROM health_knowledge WHERE id = ?"
-      ).bind(id).first();
-      if (!current || Number(current.version) !== expectedVersion || current.approval_status !== transition.from ||
-          !current.created_by || current.created_by === reviewer ||
+      if (!current || !authorId || Number(current.version) !== expectedVersion || current.approval_status !== transition.from ||
+          authorId === reviewer ||
           (action === "approve" && (!current.source_title || !current.source_organization || !String(current.source_url || "").startsWith("https://") || !String(current.body || "").trim()))) {
         return Response.json({ error: "Record version, status, reviewer independence, or source eligibility conflict." }, { status: 409, headers });
       }
@@ -209,7 +222,7 @@ async function handleKnowledge(request, env, headers, url) {
       // when the committed event exactly matches the authenticated server actor and request.
       try {
         const prior = await env.KNOWLEDGE_DB.prepare(
-          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
         ).bind(transitionId).first();
         if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
         if (prior) return Response.json({ error: "transition_id conflict." }, { status: 409, headers });
@@ -238,13 +251,88 @@ async function handleKnowledge(request, env, headers, url) {
     if (approval === "approved") return Response.json({ error: "Self-approval is disabled. Submit as needs_review for independent reviewer approval." }, { status: 403, headers });
     if (!id || !title || !content) return Response.json({ error: "id, title and body are required." }, { status: 400, headers });
     if (!["draft", "needs_review"].includes(approval)) return Response.json({ error: "Upsert may only create draft or needs_review records; use reviewer actions for final states." }, { status: 400, headers });
-    const values = KNOWLEDGE_FIELDS.map(field => field === "approval_status" ? approval : field === "rag_enabled" ? 0 : field === "reviewer" ? "" : field === "approved_by" || field === "approved_at" || field === "review_action" || field === "reviewed_by" || field === "reviewed_at" || field === "review_reason" ? null : field === "created_by" ? submitter : safeText(record[field], field === "body" ? 20000 : 4000));
+
+    const current = await env.KNOWLEDGE_DB.prepare(
+      "SELECT version, created_by FROM health_knowledge WHERE id = ?"
+    ).bind(id).first();
+    const resubmission = Boolean(current);
+    const submissionId = safeText(record.submission_id || body.submission_id, 128);
+    if (resubmission && (!submissionId || !/^[A-Za-z0-9_-]{1,128}$/.test(submissionId))) {
+      return Response.json({ error: "A valid submission_id is required for resubmission." }, { status: 400, headers });
+    }
+    if (resubmission && safeText(current.created_by, 200) !== submitter) {
+      return Response.json({ error: "Only the original submitter may resubmit this record." }, { status: 403, headers });
+    }
+    const expectedVersion = body.expected_version ?? record.expected_version;
+    if (resubmission && (!Number.isSafeInteger(expectedVersion) || expectedVersion !== Number(current.version))) {
+      return Response.json({ error: "Resubmission version conflict." }, { status: 409, headers });
+    }
+
+    const values = KNOWLEDGE_FIELDS.map(field =>
+      field === "approval_status" ? approval :
+      field === "rag_enabled" ? 0 :
+      field === "reviewer" ? "" :
+      ["approved_by", "approved_at", "review_action", "reviewed_by", "reviewed_at", "review_reason"].includes(field) ? null :
+      field === "created_by" ? submitter :
+      field === "version" ? 1 :
+      field === "last_transition_id" || field === "last_submission_id" ? (resubmission ? submissionId : null) :
+      safeText(record[field], field === "body" ? 20000 : 4000)
+    );
+    const payloadHash = await sha256Hex(JSON.stringify(values));
+    if (resubmission) {
+      const prior = await env.KNOWLEDGE_DB.prepare(
+        "SELECT knowledge_id, author_id, payload_hash, record_version FROM health_knowledge_submission_events WHERE submission_id = ?"
+      ).bind(submissionId).first();
+      if (prior) {
+        if (prior.knowledge_id === id && prior.author_id === submitter && prior.payload_hash === payloadHash) {
+          return Response.json({ saved: true, id, approval_status: "needs_review", rag_enabled: false, record_version: prior.record_version, idempotent_replay: true }, { headers });
+        }
+        return Response.json({ error: "submission_id has already been used for a different submission." }, { status: 409, headers });
+      }
+    }
+
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
-    const auditFields = new Set(["reviewer", "approved_by", "approved_at", "review_action", "reviewed_by", "reviewed_at", "review_reason"]);
-    const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id" && !auditFields.has(field)).map(field => field + "=excluded." + field).join(",");
-    const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", modified_at=CURRENT_TIMESTAMP";
-    await env.KNOWLEDGE_DB.prepare(sql).bind(...values).run();
-    return Response.json({ saved: true, id, approval_status: approval, rag_enabled: false }, { headers });
+    const insertSql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ")";
+    if (!resubmission) {
+      const result = await env.KNOWLEDGE_DB.prepare(insertSql + " ON CONFLICT(id) DO NOTHING").bind(...values).run();
+      if (Number(result?.meta?.changes ?? 0) !== 1) return Response.json({ error: "Record already exists; reload before resubmitting." }, { status: 409, headers });
+      return Response.json({ saved: true, id, approval_status: approval, rag_enabled: false, record_version: 1, resubmitted: false }, { headers });
+    }
+
+    const updates = KNOWLEDGE_FIELDS
+      .filter(field => !["id", "created_by", "version", "last_transition_id", "last_submission_id"].includes(field))
+      .map(field => field + "=excluded." + field);
+    updates.push("version=health_knowledge.version + 1", "last_transition_id=NULL", "last_submission_id=excluded.last_submission_id", "modified_at=CURRENT_TIMESTAMP");
+    const updateSql = insertSql + " ON CONFLICT(id) DO UPDATE SET " + updates.join(",") + " WHERE health_knowledge.version = ?";
+    const update = env.KNOWLEDGE_DB.prepare(updateSql).bind(...values, expectedVersion);
+    const eventId = crypto.randomUUID();
+    const eventInsert = env.KNOWLEDGE_DB.prepare(`
+      INSERT INTO health_knowledge_submission_events
+        (event_id, knowledge_id, submission_id, record_version, author_id, payload_hash, event_at)
+      SELECT ?, id, ?, version, created_by, ?, CURRENT_TIMESTAMP
+      FROM health_knowledge
+      WHERE id = ? AND version = ? AND last_submission_id = ? AND created_by = ?
+    `).bind(eventId, submissionId, payloadHash, id, expectedVersion + 1, submissionId, submitter);
+    const guard = env.KNOWLEDGE_DB.prepare(
+      "INSERT INTO health_knowledge_submission_batch_guard (guard_id) SELECT ? WHERE EXISTS (SELECT 1 FROM health_knowledge WHERE id = ? AND version = ? AND last_submission_id = ?)"
+    ).bind(submissionId, id, expectedVersion + 1, submissionId);
+    try {
+      const results = await env.KNOWLEDGE_DB.batch([update, eventInsert, guard]);
+      const updateChanges = Number(results?.[0]?.meta?.changes ?? 0);
+      const eventChanges = Number(results?.[1]?.meta?.changes ?? 0);
+      const guardChanges = Number(results?.[2]?.meta?.changes ?? 0);
+      if (updateChanges !== 1) return Response.json({ error: "Resubmission version conflict." }, { status: 409, headers });
+      if (eventChanges !== 1 || guardChanges !== 1) return Response.json({ error: "Resubmission audit could not be confirmed." }, { status: 503, headers });
+      return Response.json({ saved: true, id, approval_status: "needs_review", rag_enabled: false, record_version: expectedVersion + 1, resubmitted: true, idempotent_replay: false }, { headers });
+    } catch {
+      const raced = await env.KNOWLEDGE_DB.prepare(
+        "SELECT knowledge_id, author_id, payload_hash, record_version FROM health_knowledge_submission_events WHERE submission_id = ?"
+      ).bind(submissionId).first().catch(() => null);
+      if (raced && raced.knowledge_id === id && raced.author_id === submitter && raced.payload_hash === payloadHash) {
+        return Response.json({ saved: true, id, approval_status: "needs_review", rag_enabled: false, record_version: raced.record_version, idempotent_replay: true }, { headers });
+      }
+      return Response.json({ error: "Resubmission failed; no partial update was accepted." }, { status: 503, headers });
+    }
   }
   return null;
 }
