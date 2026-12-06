@@ -13,6 +13,7 @@ const ADMIN_ID = "sqlite-submitter";
 const REVIEWER_ID = "sqlite-reviewer";
 
 function applyMigrations(db) {
+  db.exec("PRAGMA foreign_keys = ON");
   const root = resolve(".");
   for (const file of [
     "migrations/0001_knowledge.sql",
@@ -298,6 +299,25 @@ test("real SQLite resubmission resets RAG eligibility and retains prior review a
 
     const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" });
     assert.equal(hidden.data.count, 0);
+  } finally {
+    db.close();
+  }
+});
+
+
+test("SQLite explicitly enforces HEALTH review-event foreign keys and reports no FK violations", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    applyMigrations(db);
+    assert.equal(db.prepare("PRAGMA foreign_keys").get().foreign_keys, 1);
+    assert.throws(() => db.prepare(`
+      INSERT INTO health_knowledge_review_events
+        (event_id, knowledge_id, transition_id, record_version, from_status, to_status,
+         action, actor_id, author_id, reason_code)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run("bad-fk", "missing-health-row", "bad-transition", 2, "needs_review",
+      "approved", "approve", "reviewer", "author", "SOURCE_VERIFIED"), /FOREIGN KEY constraint failed/);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
   }
