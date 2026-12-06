@@ -182,6 +182,7 @@ function makeEnv(db, overrides = {}) {
     KNOWLEDGE_REVIEWER_TOKEN: REVIEWER_TOKEN,
     KNOWLEDGE_REVIEWER_ID: REVIEWER_ID,
     KNOWLEDGE_SEARCH_TOKEN: SEARCH_TOKEN,
+    SEARCH_RATE_LIMITER: { async limit() { return { success: true }; } },
     ...overrides
   };
 }
