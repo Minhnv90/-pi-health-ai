@@ -264,9 +264,6 @@ async function handleKnowledge(request, env, headers, url) {
       return Response.json({ error: "Only the original submitter may resubmit this record." }, { status: 403, headers });
     }
     const expectedVersion = body.expected_version ?? record.expected_version;
-    if (resubmission && (!Number.isSafeInteger(expectedVersion) || expectedVersion !== Number(current.version))) {
-      return Response.json({ error: "Resubmission version conflict." }, { status: 409, headers });
-    }
 
     const values = KNOWLEDGE_FIELDS.map(field =>
       field === "approval_status" ? approval :
@@ -275,7 +272,7 @@ async function handleKnowledge(request, env, headers, url) {
       ["approved_by", "approved_at", "review_action", "reviewed_by", "reviewed_at", "review_reason"].includes(field) ? null :
       field === "created_by" ? submitter :
       field === "version" ? 1 :
-      field === "last_transition_id" || field === "last_submission_id" ? (resubmission ? submissionId : null) :
+      field === "last_transition_id" ? null : field === "last_submission_id" ? (resubmission ? submissionId : null) :
       safeText(record[field], field === "body" ? 20000 : 4000)
     );
     const payloadHash = await sha256Hex(JSON.stringify(values));
@@ -289,6 +286,9 @@ async function handleKnowledge(request, env, headers, url) {
         }
         return Response.json({ error: "submission_id has already been used for a different submission." }, { status: 409, headers });
       }
+    }
+    if (resubmission && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion >= Number.MAX_SAFE_INTEGER || expectedVersion !== Number(current.version))) {
+      return Response.json({ error: "Resubmission version conflict." }, { status: 409, headers });
     }
 
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
