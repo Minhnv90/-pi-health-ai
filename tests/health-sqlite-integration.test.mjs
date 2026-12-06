@@ -9,6 +9,7 @@ import worker from "../worker.js";
 const ORIGIN = "https://healthcarebecbfa6251.pinet.com";
 const ADMIN_TOKEN = "sqlite-admin-token";
 const REVIEWER_TOKEN = "sqlite-reviewer-token";
+const SEARCH_TOKEN = "sqlite-search-token";
 const ADMIN_ID = "sqlite-submitter";
 const REVIEWER_ID = "sqlite-reviewer";
 
@@ -19,7 +20,8 @@ function applyMigrations(db) {
     "migrations/0002_health_rag_eligibility.sql",
     "migrations/0003_health_review_audit.sql",
     "migrations/0004_health_review_lifecycle.sql",
-    "migrations/0005_health_review_events.sql"
+    "migrations/0005_health_review_events.sql",
+    "migrations/0006_health_submission_events.sql"
   ]) {
     db.exec(readFileSync(join(root, file), "utf8"));
   }
@@ -69,7 +71,8 @@ function env(db) {
     KNOWLEDGE_ADMIN_TOKEN: ADMIN_TOKEN,
     KNOWLEDGE_ADMIN_ID: ADMIN_ID,
     KNOWLEDGE_REVIEWER_TOKEN: REVIEWER_TOKEN,
-    KNOWLEDGE_REVIEWER_ID: REVIEWER_ID
+    KNOWLEDGE_REVIEWER_ID: REVIEWER_ID,
+    KNOWLEDGE_SEARCH_TOKEN: SEARCH_TOKEN
   };
 }
 
@@ -149,7 +152,7 @@ test("real SQLite worker runtime enforces submit → review → RAG eligibility 
     assert.equal(row.rag_enabled, 0);
     assert.equal(row.created_by, ADMIN_ID);
 
-    const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" });
+    const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" }, SEARCH_TOKEN);
     assert.equal(hidden.response.status, 200);
     assert.equal(hidden.data.count, 0);
 
@@ -166,7 +169,7 @@ test("real SQLite worker runtime enforces submit → review → RAG eligibility 
     assert.ok(row.approved_at);
     assert.ok(row.reviewed_at);
 
-    const visible = await call(db, "/api/knowledge/search", { query: "SQLite" });
+    const visible = await call(db, "/api/knowledge/search", { query: "SQLite" }, SEARCH_TOKEN);
     assert.equal(visible.response.status, 200);
     assert.deepEqual(visible.data.records.map(record => record.id), ["approved-record"]);
 
@@ -193,7 +196,7 @@ test("real SQLite worker runtime enforces submit → review → RAG eligibility 
     assert.equal(row.approved_at, null);
     assert.equal(row.review_action, "revoke");
 
-    const hiddenAfterRevoke = await call(db, "/api/knowledge/search", { query: "SQLite" });
+    const hiddenAfterRevoke = await call(db, "/api/knowledge/search", { query: "SQLite" }, SEARCH_TOKEN);
     assert.equal(hiddenAfterRevoke.data.count, 0);
   } finally {
     db.close();
@@ -269,7 +272,7 @@ test("real SQLite rejects unauthorized review, legacy submitter-less rows, and r
   }
 });
 
-test("real SQLite resubmission resets RAG eligibility and retains prior review audit metadata", async () => {
+test("real SQLite resubmission resets RAG eligibility and clears current review metadata while preserving event history", async () => {
   const db = new DatabaseSync(":memory:");
   try {
     applyMigrations(db);
@@ -282,21 +285,30 @@ test("real SQLite resubmission resets RAG eligibility and retains prior review a
     const before = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("audit-retain");
 
     const resubmitted = await call(db, "/api/admin/knowledge/upsert", {
-      record: sample("audit-retain", { body: "Updated educational content requiring review." })
+      record: sample("audit-retain", { body: "Updated educational content requiring review.", submission_id: "sqlite_resubmission_001" }),
+      expected_version: 2
     }, ADMIN_TOKEN);
     assert.equal(resubmitted.response.status, 200);
     const after = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("audit-retain");
     assert.equal(after.approval_status, "needs_review");
     assert.equal(after.rag_enabled, 0);
     assert.equal(after.created_by, ADMIN_ID);
-    assert.equal(after.approved_by, before.approved_by);
-    assert.equal(after.approved_at, before.approved_at);
-    assert.equal(after.review_action, "approve");
-    assert.equal(after.reviewed_by, REVIEWER_ID);
-    assert.equal(after.reviewed_at, before.reviewed_at);
-    assert.equal(after.review_reason, "SOURCE_VERIFIED");
+    assert.equal(after.version, 3);
+    assert.equal(after.last_transition_id, null);
+    assert.equal(after.last_submission_id, "sqlite_resubmission_001");
+    assert.equal(after.reviewer, "");
+    assert.equal(after.approved_by, null);
+    assert.equal(after.approved_at, null);
+    assert.equal(after.review_action, null);
+    assert.equal(after.reviewed_by, null);
+    assert.equal(after.reviewed_at, null);
+    assert.equal(after.review_reason, null);
+    const submissionEvent = db.prepare("SELECT * FROM health_knowledge_submission_events WHERE submission_id = ?").get("sqlite_resubmission_001");
+    assert.equal(submissionEvent.knowledge_id, "audit-retain");
+    assert.equal(submissionEvent.record_version, 3);
+    assert.equal(submissionEvent.author_id, ADMIN_ID);
 
-    const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" });
+    const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" }, SEARCH_TOKEN);
     assert.equal(hidden.data.count, 0);
   } finally {
     db.close();
