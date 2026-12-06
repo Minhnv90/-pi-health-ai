@@ -5,6 +5,7 @@ import worker from "../worker.js";
 const ORIGIN = "https://healthcarebecbfa6251.pinet.com";
 const ADMIN_TOKEN = "admin-test-token";
 const REVIEWER_TOKEN = "reviewer-test-token";
+const SEARCH_TOKEN = "search-test-token";
 const ADMIN_ID = "submitter-01";
 const REVIEWER_ID = "reviewer-02";
 let testTransitionCounter = 0;
@@ -12,6 +13,7 @@ let testTransitionCounter = 0;
 function makeDb(seed = []) {
   const records = new Map(seed.map(row => [row.id, { version: 1, last_transition_id: null, ...structuredClone(row) }]));
   const events = new Map();
+  const submissions = new Map();
   let calls = 0;
   return {
     records,
@@ -23,6 +25,7 @@ function makeDb(seed = []) {
             sql, values,
             async first() {
               if (sql.includes("FROM health_knowledge_review_events")) return events.get(values[0]) || null;
+              if (sql.includes("FROM health_knowledge_submission_events")) return submissions.get(values[0]) || null;
               if (sql.includes("FROM health_knowledge WHERE id = ?")) {
                 const row = records.get(values[0]);
                 return row ? structuredClone(row) : null;
@@ -37,10 +40,14 @@ function makeDb(seed = []) {
                 const incoming = Object.fromEntries(columns.map((column, i) => [column, values[i]]));
                 const existing = records.get(incoming.id);
                 if (existing) {
+                  if (!sql.includes("DO UPDATE SET ")) return { meta: { changes: 0 } };
+                  const expectedVersion = values.at(-1);
+                  if (existing.version !== expectedVersion) return { meta: { changes: 0 } };
                   const updateClause = sql.split("DO UPDATE SET ")[1].split(", modified_at=")[0];
                   for (const assignment of updateClause.split(",")) {
-                    const column = assignment.split("=")[0];
-                    existing[column] = incoming[column];
+                    const [column, expression] = assignment.split("=");
+                    if (column === "version" && expression.includes("health_knowledge.version")) existing.version += 1;
+                    else existing[column] = incoming[column];
                   }
                   existing.modified_at = "2026-12-04T00:00:00.000Z";
                 } else {
@@ -109,7 +116,28 @@ function makeDb(seed = []) {
     async batch(statements) {
       const beforeRecords = new Map([...records].map(([k,v]) => [k, structuredClone(v)]));
       const beforeEvents = new Map([...events].map(([k,v]) => [k, structuredClone(v)]));
+      const beforeSubmissions = new Map([...submissions].map(([k,v]) => [k, structuredClone(v)]));
       try {
+        if (statements[0].sql.startsWith("INSERT INTO health_knowledge")) {
+          const update = statements[0], insert = statements[1], guard = statements[2];
+          const columns = update.sql.match(/INSERT INTO health_knowledge \(([^)]+)\)/)[1].split(",");
+          const incoming = Object.fromEntries(columns.map((column, i) => [column, update.values[i]]));
+          const expectedVersion = update.values.at(-1);
+          const row = records.get(incoming.id);
+          if (!row || row.version !== expectedVersion) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }];
+          const updateClause = update.sql.split("DO UPDATE SET ")[1].split(", modified_at=")[0];
+          for (const assignment of updateClause.split(",")) {
+            const [column, expression] = assignment.split("=");
+            if (column === "version" && expression.includes("health_knowledge.version")) row.version += 1;
+            else row[column] = incoming[column];
+          }
+          row.modified_at = "2026-12-04T00:00:00.000Z";
+          const [eventId, submissionId, payloadHash, knowledgeId, recordVersion, lastSubmissionId, authorId] = insert.values;
+          if (row.id !== knowledgeId || row.version !== recordVersion || row.last_submission_id !== lastSubmissionId || row.created_by !== authorId || submissions.has(submissionId)) throw new Error("Synthetic submission event insert failed");
+          submissions.set(submissionId, { event_id: eventId, knowledge_id: knowledgeId, submission_id: submissionId, record_version: recordVersion, author_id: authorId, payload_hash: payloadHash });
+          if (!submissions.has(guard.values[0])) throw new Error("Synthetic submission guard found no event");
+          return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
+        }
         const update = statements[0], insert = statements[1];
         const v = update.values;
         const [toStatus, ragEnabled, reviewer, approvedBy, , action, reviewedBy, reasonCode, transitionId, id, expectedVersion, fromStatus] = v;
@@ -138,6 +166,7 @@ function makeDb(seed = []) {
       } catch (error) {
         records.clear(); for (const [k,v] of beforeRecords) records.set(k,v);
         events.clear(); for (const [k,v] of beforeEvents) events.set(k,v);
+        submissions.clear(); for (const [k,v] of beforeSubmissions) submissions.set(k,v);
         throw error;
       }
     }
@@ -152,6 +181,7 @@ function makeEnv(db, overrides = {}) {
     KNOWLEDGE_ADMIN_ID: ADMIN_ID,
     KNOWLEDGE_REVIEWER_TOKEN: REVIEWER_TOKEN,
     KNOWLEDGE_REVIEWER_ID: REVIEWER_ID,
+    KNOWLEDGE_SEARCH_TOKEN: SEARCH_TOKEN,
     ...overrides
   };
 }
@@ -273,22 +303,26 @@ test("RAG retrieval returns only approved records with rag_enabled=1", async () 
     sample("pending-on", { approval_status: "needs_review", rag_enabled: 1 }),
     sample("rejected-on", { approval_status: "rejected", rag_enabled: 1 })
   ]);
-  const result = await call(db, "/api/knowledge/search", { query: "fever" });
+  const result = await call(db, "/api/knowledge/search", { query: "fever" }, SEARCH_TOKEN);
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.data.records.map(row => row.id), ["eligible"]);
 });
 
-test("upserting an existing approved record resets RAG eligibility but preserves prior review audit", async () => {
+test("upserting an existing approved record resets RAG eligibility and clears current review metadata", async () => {
   const db = makeDb([sample("existing", { created_by: ADMIN_ID, approval_status: "approved", rag_enabled: 1, approved_by: REVIEWER_ID, approved_at: "2026-12-03", review_action: "approve", reviewed_by: REVIEWER_ID })]);
-  const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("existing", { body: "Updated content" }) }, ADMIN_TOKEN);
+  const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("existing", { body: "Updated content", submission_id: "mock_submission_001" }), expected_version: 1 }, ADMIN_TOKEN);
   assert.equal(result.response.status, 200);
   const row = db.records.get("existing");
   assert.equal(row.approval_status, "needs_review");
   assert.equal(row.rag_enabled, 0);
-  assert.equal(row.approved_by, REVIEWER_ID);
-  assert.equal(row.approved_at, "2026-12-03");
-  assert.equal(row.review_action, "approve");
-  assert.equal(row.reviewed_by, REVIEWER_ID);
+  assert.equal(row.approved_by, null);
+  assert.equal(row.approved_at, null);
+  assert.equal(row.review_action, null);
+  assert.equal(row.reviewed_by, null);
+  assert.equal(row.reviewed_at, null);
+  assert.equal(row.review_reason, null);
+  assert.equal(row.version, 2);
+  assert.equal(row.last_submission_id, "mock_submission_001");
   assert.equal(row.created_by, ADMIN_ID);
 });
 
