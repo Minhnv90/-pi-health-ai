@@ -341,3 +341,25 @@ test("append-only triggers reject UPDATE and DELETE of review events", async () 
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 1);
   } finally { db.close(); }
 });
+
+
+test("100-round concurrency stress: exactly one CAS winner and one audit event per record", async () => {
+  const db = makeDb();
+  try {
+    for (let round = 1; round <= 100; round++) {
+      const id = "stress-" + round;
+      await submit(db, id);
+      const requests = ["a", "b"].map(suffix =>
+        call(db, "/api/admin/knowledge/review", {
+          id, action: "approve", expected_version: 1,
+          transition_id: "stress_" + round + "_" + suffix,
+          reason_code: "SOURCE_VERIFIED"
+        })
+      );
+      const results = await Promise.all(requests);
+      assert.deepEqual(results.map(x => x.response.status).sort(), [200, 409], "round " + round);
+      assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get(id).version, 2, "version round " + round);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events WHERE knowledge_id=?").get(id).n, 1, "audit round " + round);
+    }
+  } finally { db.close(); }
+});
