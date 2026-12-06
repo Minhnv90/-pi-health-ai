@@ -342,3 +342,40 @@ test("upsert refuses to run without a server-side submitter identity", async () 
   assert.equal(result.response.status, 503);
   assert.equal(db.records.size, 0);
 });
+
+
+test("H-06 unit: authenticated search allows requests while rate limiter permits", async () => {
+  const db = makeDb([sample("search-unit", { approval_status: "approved", rag_enabled: 1 })]);
+  const keys = [];
+  const limiter = { async limit({ key }) { keys.push(key); return { success: true }; } };
+  const result = await call(db, "/api/knowledge/search", { query: "fever" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.data.records.map(row => row.id), ["search-unit"]);
+  assert.equal(keys.length, 1);
+  assert.equal(keys[0].includes(SEARCH_TOKEN), false);
+});
+
+test("H-06 unit: rate-limit rejection returns 429 before querying the knowledge database", async () => {
+  const db = makeDb([sample("search-unit", { approval_status: "approved", rag_enabled: 1 })]);
+  let limiterCalls = 0;
+  const limiter = { async limit() { limiterCalls += 1; return { success: false }; } };
+  const result = await call(db, "/api/knowledge/search", { query: "fever" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+  assert.equal(result.response.status, 429);
+  assert.equal("records" in result.data, false);
+  assert.equal(db.calls, 0);
+  assert.equal(limiterCalls, 1);
+});
+
+test("H-06 unit: missing or invalid token is rejected before rate limiting or database access", async () => {
+  const db = makeDb([sample("search-unit", { approval_status: "approved", rag_enabled: 1 })]);
+  let limiterCalls = 0;
+  const limiter = { async limit() { limiterCalls += 1; return { success: true }; } };
+  const missing = await call(db, "/api/knowledge/search", { query: "fever" }, null, { SEARCH_RATE_LIMITER: limiter });
+  const invalid = await call(db, "/api/knowledge/search", { query: "fever" }, "not-the-search-token", { SEARCH_RATE_LIMITER: limiter });
+  assert.equal(missing.response.status, 401);
+  assert.equal(invalid.response.status, 401);
+  assert.equal("records" in missing.data, false);
+  assert.equal("records" in invalid.data, false);
+  assert.equal(limiterCalls, 0);
+  assert.equal(db.calls, 0);
+});
