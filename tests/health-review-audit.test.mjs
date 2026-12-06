@@ -111,6 +111,24 @@ test("migration adds versioning, append-only event table, index and triggers", (
   } finally { db.close(); }
 });
 
+
+test("review API rejects each missing required concurrency and audit field before any write", async () => {
+  const required = ["expected_version","transition_id","reason_code"];
+  for (const missingField of required) {
+    const db=makeDb();
+    try {
+      await submit(db,"missing-"+missingField);
+      const payload={id:"missing-"+missingField,action:"approve",expected_version:1,transition_id:"strict_"+missingField,reason_code:"SOURCE_VERIFIED"};
+      delete payload[missingField];
+      const result=await call(db,"/api/admin/knowledge/review",payload);
+      assert.equal(result.response.status,400,"must reject missing "+missingField);
+      const row=db.prepare("SELECT version,approval_status FROM health_knowledge WHERE id=?").get(payload.id);
+      assert.deepEqual({...row},{version:1,approval_status:"needs_review"});
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM health_knowledge_review_events WHERE knowledge_id=?").get(payload.id).n,0);
+    } finally { db.close(); }
+  }
+});
+
 test("review transition writes version 2 and exactly one immutable audit event", async () => {
   const db = makeDb();
   try {
