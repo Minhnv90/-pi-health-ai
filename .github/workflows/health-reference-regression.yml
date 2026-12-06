@@ -3,6 +3,7 @@ on:
   pull_request:
     branches:
       - staging/si-handover
+      - fix/health-rag-gate-staging-20261204
     paths:
       - 'worker.js'
       - 'wrangler.toml'
