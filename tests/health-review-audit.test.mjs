@@ -521,3 +521,19 @@ test("H-06 fails closed when the rate-limit binding errors", async () => {
     assert.equal("count" in result.data, false);
   } finally { db.close(); }
 });
+
+
+test("H-04 rejects overlong submission IDs without truncation or database writes", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "submission-id-boundary");
+    const record = sample("submission-id-boundary", { body: "Updated synthetic educational text." });
+    record.submission_id = "x".repeat(129);
+    const result = await call(db, "/api/admin/knowledge/upsert", {
+      record, expected_version: 1
+    }, ADMIN_TOKEN);
+    assert.equal(result.response.status, 400);
+    assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get("submission-id-boundary").version, 1);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_submission_events WHERE knowledge_id=?").get("submission-id-boundary").n, 0);
+  } finally { db.close(); }
+});
