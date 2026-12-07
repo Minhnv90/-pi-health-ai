@@ -273,8 +273,11 @@ async function handleKnowledge(request, env, headers, url) {
       "SELECT version, created_by FROM health_knowledge WHERE id = ?"
     ).bind(id).first();
     const resubmission = Boolean(current);
-    const submissionId = safeText(record.submission_id || body.submission_id, 128);
-    if (resubmission && (!submissionId || !/^[A-Za-z0-9_-]{1,128}$/.test(submissionId))) {
+    // Validate the original identifier before normalization; truncation would
+    // make distinct overlong IDs collide with a valid 128-character prefix.
+    const rawSubmissionId = record.submission_id ?? body.submission_id;
+    const submissionId = typeof rawSubmissionId === "string" ? rawSubmissionId.trim() : "";
+    if (resubmission && (submissionId.length < 1 || submissionId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(submissionId))) {
       return Response.json({ error: "A valid submission_id is required for resubmission." }, { status: 400, headers });
     }
     if (resubmission && safeText(current.created_by, 200) !== submitter) {
