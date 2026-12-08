@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
 
+const GUARDIAN_TOKEN = "Bearer synthetic-health-guardian-token";
 const makeRequest = (body, origin = "https://minhnv90.github.io") => new Request(
   "https://health-staging.example/api/health-assist",
-  { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body }
+  { method: "POST", headers: { "Content-Type": "application/json", Origin: origin, Authorization: GUARDIAN_TOKEN }, body }
 );
 const baseEnv = () => ({
   ALLOWED_ORIGINS: "https://minhnv90.github.io",
@@ -12,9 +13,15 @@ const baseEnv = () => ({
   AI: { run: async () => ({ response: "Thông tin giáo dục sức khỏe tổng quát." }) },
   KNOWLEDGE_DB: { prepare: sql => ({ bind: (...values) => ({
     first: async () => sql.includes("FROM health_guardian_consents")
-      ? { status: "active", consent_scope: JSON.stringify(["health_assist"]) } : null,
+      ? { status: "active", guardian_id: "safety-guardian", subject_id: "safety-child", subject_age: 10, consent_scope: JSON.stringify(["health_assist"]) } : null,
     all: async () => ({ results: [] })
-  }) }) }
+  }) }) },
+  GUARDIAN_IDENTITY_VERIFIER: {
+    async fetch(request) {
+      const challenge = await request.json();
+      return Response.json({ verified: true, guardian_id: "safety-guardian", verified_subject_id: challenge.subject_id, is_guardian: true });
+    }
+  }
 });
 
 test("HEALTH SI rejects absent consent before invoking AI", async () => {
