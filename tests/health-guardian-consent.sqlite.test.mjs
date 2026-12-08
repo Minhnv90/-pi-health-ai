@@ -219,7 +219,7 @@ test("another verified guardian cannot revoke consent owned by the original guar
     const attacker = await call(db, "/api/guardian/consent", {
       action: "revoke", consent_id: CONSENT_ID, guardian_id: "attacker"
     }, { GUARDIAN_IDENTITY_VERIFIER: verifier({ guardianId: "attacker" }) });
-    assert.equal(attacker.response.status, 404);
+    assert.equal(attacker.response.status, 403);
     assert.equal(db.prepare("SELECT status FROM health_guardian_consents WHERE consent_id=?").get(CONSENT_ID).status, "active");
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_guardian_consent_events WHERE consent_id=?").get(CONSENT_ID).n, 1);
   } finally { db.close(); }
