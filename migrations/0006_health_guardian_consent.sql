@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS health_guardian_consents (
   consent_id TEXT PRIMARY KEY,
   guardian_id TEXT NOT NULL,
   subject_id TEXT NOT NULL,
-  subject_age INTEGER NOT NULL CHECK (subject_age >= 0 AND subject_age < 18),
+  subject_age INTEGER NOT NULL CHECK (subject_age >= 0 AND subject_age <= 120),
   consent_scope TEXT NOT NULL,
   verified_at TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('active','revoked')),
