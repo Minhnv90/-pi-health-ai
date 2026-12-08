@@ -158,7 +158,7 @@ async function handleGuardianConsent(request, env, headers, url) {
     ).bind(consentId).first();
     if (!current) return Response.json({ error: "Consent not found for this verified guardian." }, { status: 404, headers });
     const identity = await verifyGuardianIdentity(request, env, current.subject_id, current.subject_age);
-    if (!identity || identity.guardian_id !== current.guardian_id || safeText(body.guardian_id, 200) !== identity.guardian_id) {
+    if (!identity || identity.guardian_id !== current.guardian_id) {
       return Response.json({ error: "Verified guardian authority is required to revoke this consent." }, { status: 403, headers });
     }
     if (current.status === "revoked") return Response.json({ consent_id: consentId, status: "revoked", idempotent_replay: true }, { headers });
@@ -195,9 +195,11 @@ async function handleKnowledge(request, env, headers, url) {
     if (!query) return Response.json({ error: "A search query is required." }, { status: 400, headers });
     const requestedConsentId = safeText(body.consent_id, 128);
     if (requestedConsentId) {
-      const consent = await env.KNOWLEDGE_DB.prepare("SELECT status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(requestedConsentId).first();
+      const consent = await env.KNOWLEDGE_DB.prepare("SELECT guardian_id, subject_id, subject_age, status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(requestedConsentId).first();
       let scopes = []; try { scopes = JSON.parse(consent?.consent_scope || "[]"); } catch {}
       if (!consent || consent.status !== "active" || !Array.isArray(scopes) || !scopes.includes("knowledge_rag")) return Response.json({ error: "Active knowledge_rag consent is required." }, { status: 403, headers });
+      const identity = await verifyGuardianIdentity(request, env, consent.subject_id, consent.subject_age);
+      if (!identity || identity.guardian_id !== consent.guardian_id) return Response.json({ error: "Verified guardian identity is required for this consent scope." }, { status: 403, headers });
     }
     const records = await searchKnowledge(env, query, 8, requestedConsentId);
     return Response.json({ records, count: records.length, mode: "approved_records_keyword_search" }, { headers });
@@ -397,11 +399,13 @@ export default {
     const consentId = safeText(body.consent_id, 128);
     if (!consentId) return Response.json({ error: "A verified consent_id is required; boolean consent is not accepted." }, { status: 400, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Consent database is not configured." }, { status: 503, headers });
-    const consent = await env.KNOWLEDGE_DB.prepare("SELECT status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(consentId).first();
+    const consent = await env.KNOWLEDGE_DB.prepare("SELECT guardian_id, subject_id, subject_age, status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(consentId).first();
     if (!consent || consent.status !== "active") return Response.json({ error: "Active verified consent is required." }, { status: 403, headers });
     let consentScopes;
     try { consentScopes = JSON.parse(consent.consent_scope); } catch { consentScopes = []; }
     if (!Array.isArray(consentScopes) || !consentScopes.includes("health_assist")) return Response.json({ error: "Consent scope does not permit health assistance." }, { status: 403, headers });
+    const guardianIdentity = await verifyGuardianIdentity(request, env, consent.subject_id, consent.subject_age);
+    if (!guardianIdentity || guardianIdentity.guardian_id !== consent.guardian_id) return Response.json({ error: "Verified guardian identity is required for this consent contract." }, { status: 403, headers });
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
