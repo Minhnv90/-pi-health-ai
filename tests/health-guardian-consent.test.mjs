@@ -62,7 +62,8 @@ function makeEnv(db) {
       async fetch(request) {
         const auth = request.headers.get("Authorization");
         if (auth !== GUARDIAN_AUTH) return Response.json({ verified: false }, { status: 401 });
-        return Response.json({ verified: true, guardian_id: GUARDIAN_ID, is_guardian: true });
+        const challenge = await request.json();
+        return Response.json({ verified: true, guardian_id: GUARDIAN_ID, verified_subject_id: challenge.subject_id, is_guardian: true });
       }
     }
   };
@@ -92,7 +93,7 @@ test("verified guardian can grant a scoped child consent contract", async () => 
   try {
     applyMigrations(db);
     const result = await call(db, "/api/guardian/consent", {
-      action: "grant", consent_id: "consent-child-001", subject_id: "pseudonymous-child-001",
+      action: "grant", consent_id: "consent-child-001", guardian_id: GUARDIAN_ID, subject_id: "pseudonymous-child-001",
       subject_age: 12, consent_scope: ["health_assist", "knowledge_rag"]
     }, GUARDIAN_AUTH);
     assert.equal(result.response.status, 201);
@@ -127,7 +128,7 @@ test("guardian revocation disables linked RAG immediately and appends immutable 
   try {
     applyMigrations(db);
     const granted = await call(db, "/api/guardian/consent", {
-      action: "grant", consent_id: "consent-child-003", subject_id: "pseudonymous-child-003",
+      action: "grant", consent_id: "consent-child-003", guardian_id: GUARDIAN_ID, subject_id: "pseudonymous-child-003",
       subject_age: 11, consent_scope: ["health_assist", "knowledge_rag"]
     }, GUARDIAN_AUTH);
     assert.equal(granted.response.status, 201);
@@ -165,7 +166,7 @@ test("health-assist rejects legacy boolean consent and revoked or out-of-scope c
     assert.equal(legacy.response.status, 400);
 
     const granted = await call(db, "/api/guardian/consent", {
-      action: "grant", consent_id: "consent-scope-004", subject_id: "pseudonymous-child-004",
+      action: "grant", consent_id: "consent-scope-004", guardian_id: GUARDIAN_ID, subject_id: "pseudonymous-child-004",
       subject_age: 15, consent_scope: ["knowledge_rag"]
     }, GUARDIAN_AUTH);
     assert.equal(granted.response.status, 201);
