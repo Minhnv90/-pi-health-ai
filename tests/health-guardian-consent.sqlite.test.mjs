@@ -19,7 +19,8 @@ function makeDb() {
     "migrations/0003_health_review_audit.sql",
     "migrations/0004_health_review_lifecycle.sql",
     "migrations/0005_health_review_events.sql",
-    "migrations/0006_health_guardian_consent.sql"
+    "migrations/0006_health_guardian_consent.sql",
+    "migrations/0007_guardian_atomic_revoke.sql"
   ]) db.exec(readFileSync(join(process.cwd(), file), "utf8"));
   return db;
 }
@@ -223,4 +224,191 @@ test("another verified guardian cannot revoke consent owned by the original guar
     assert.equal(db.prepare("SELECT status FROM health_guardian_consents WHERE consent_id=?").get(CONSENT_ID).status, "active");
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_guardian_consent_events WHERE consent_id=?").get(CONSENT_ID).n, 1);
   } finally { db.close(); }
+});
+
+
+test("P0 concurrent guardian revocations produce one audit event and an idempotent final state", async () => {
+  const db = makeDb();
+  try {
+    const granted = await call(db, "/api/guardian/consent", grantBody());
+    assert.equal(granted.response.status, 201);
+    insertConsentBoundKnowledge(db);
+
+    const revokeBody = {
+      action: "revoke",
+      consent_id: CONSENT_ID,
+      guardian_id: GUARDIAN_ID
+    };
+
+    const results = await Promise.all([
+      call(db, "/api/guardian/consent", revokeBody),
+      call(db, "/api/guardian/consent", revokeBody)
+    ]);
+
+    assert.deepEqual(
+      results.map(result => result.response.status).sort(),
+      [200, 200]
+    );
+
+    const successCount = results.filter(result =>
+      result.body.rag_disabled === true
+    ).length;
+    const replayCount = results.filter(result =>
+      result.body.idempotent_replay === true
+    ).length;
+
+    assert.equal(successCount + replayCount, 2);
+    assert.equal(successCount, 1);
+    assert.equal(replayCount, 1);
+
+    const consent = db.prepare(
+      "SELECT status, last_revocation_event_id FROM health_guardian_consents WHERE consent_id=?"
+    ).get(CONSENT_ID);
+
+    const knowledge = db.prepare(
+      "SELECT rag_enabled FROM health_knowledge WHERE id=?"
+    ).get("child-record-01");
+
+    const revokeEvents = db.prepare(
+      "SELECT event_id, action FROM health_guardian_consent_events WHERE consent_id=? AND action='revoke'"
+    ).all(CONSENT_ID);
+
+    assert.equal(consent.status, "revoked");
+    assert.ok(consent.last_revocation_event_id);
+    assert.equal(knowledge.rag_enabled, 0);
+    assert.equal(revokeEvents.length, 1);
+    assert.equal(
+      revokeEvents[0].event_id,
+      consent.last_revocation_event_id
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("P0 guardian revocation rolls back consent, RAG, and audit when its batch fails", async () => {
+  const db = makeDb();
+  try {
+    const granted = await call(db, "/api/guardian/consent", grantBody());
+    assert.equal(granted.response.status, 201);
+    insertConsentBoundKnowledge(db);
+
+    const baseD1 = d1(db);
+
+    // Simulate a D1 batch failure after the first statement has executed.
+    // The test adapter rolls back the transaction, matching D1 batch atomicity.
+    const failingD1 = {
+      prepare(sql) {
+        return baseD1.prepare(sql);
+      },
+      async batch(statements) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          db.prepare(statements[0].sql).run(...statements[0].values);
+          throw new Error("synthetic P0 revoke batch failure");
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      }
+    };
+
+    const revoked = await call(
+      db,
+      "/api/guardian/consent",
+      {
+        action: "revoke",
+        consent_id: CONSENT_ID,
+        guardian_id: GUARDIAN_ID
+      },
+      { KNOWLEDGE_DB: failingD1 }
+    );
+
+    assert.equal(revoked.response.status, 503);
+
+    const consent = db.prepare(
+      "SELECT status, last_revocation_event_id FROM health_guardian_consents WHERE consent_id=?"
+    ).get(CONSENT_ID);
+
+    const knowledge = db.prepare(
+      "SELECT rag_enabled FROM health_knowledge WHERE id=?"
+    ).get("child-record-01");
+
+    const events = db.prepare(
+      "SELECT action FROM health_guardian_consent_events WHERE consent_id=? ORDER BY rowid"
+    ).all(CONSENT_ID);
+
+    assert.equal(consent.status, "active");
+    assert.equal(consent.last_revocation_event_id, null);
+    assert.equal(knowledge.rag_enabled, 1);
+    assert.deepEqual(events.map(event => event.action), ["grant"]);
+  } finally {
+    db.close();
+  }
+});
+
+
+test("P0 replay rejects revoked consent when its matching audit event is missing", async () => {
+  const db = makeDb();
+  try {
+    const granted = await call(db, "/api/guardian/consent", grantBody());
+    assert.equal(granted.response.status, 201);
+
+    db.prepare(
+      "UPDATE health_guardian_consents SET status='revoked', last_revocation_event_id=? WHERE consent_id=?"
+    ).run("missing-revoke-audit", CONSENT_ID);
+
+    const replay = await call(db, "/api/guardian/consent", {
+      action: "revoke",
+      consent_id: CONSENT_ID,
+      guardian_id: GUARDIAN_ID
+    });
+
+    assert.equal(replay.response.status, 503);
+    assert.match(replay.body.error, /missing its matching audit event/i);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS n FROM health_guardian_consent_events WHERE consent_id=? AND action='revoke'")
+        .get(CONSENT_ID).n,
+      0
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("P0 replay rejects matching revoke audit while linked RAG remains enabled", async () => {
+  const db = makeDb();
+  try {
+    const granted = await call(db, "/api/guardian/consent", grantBody());
+    assert.equal(granted.response.status, 201);
+    insertConsentBoundKnowledge(db);
+
+    const eventId = "revoke-audit-rag-still-enabled";
+    const now = new Date().toISOString();
+
+    db.prepare(
+      "UPDATE health_guardian_consents SET status='revoked', last_revocation_event_id=? WHERE consent_id=? AND guardian_id=?"
+    ).run(eventId, CONSENT_ID, GUARDIAN_ID);
+
+    db.prepare(
+      "INSERT INTO health_guardian_consent_events (event_id, consent_id, guardian_id, action, consent_scope, verified_at) VALUES (?, ?, ?, 'revoke', ?, ?)"
+    ).run(eventId, CONSENT_ID, GUARDIAN_ID, JSON.stringify(["health_assist", "knowledge_rag"]), now);
+
+    const replay = await call(db, "/api/guardian/consent", {
+      action: "revoke",
+      consent_id: CONSENT_ID,
+      guardian_id: GUARDIAN_ID
+    });
+
+    assert.equal(replay.response.status, 503);
+    assert.match(replay.body.error, /RAG records are still enabled/i);
+
+    assert.equal(
+      db.prepare("SELECT rag_enabled FROM health_knowledge WHERE consent_id=?")
+        .get(CONSENT_ID).rag_enabled,
+      1
+    );
+  } finally {
+    db.close();
+  }
 });

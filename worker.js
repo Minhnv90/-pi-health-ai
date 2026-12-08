@@ -154,32 +154,86 @@ async function handleGuardianConsent(request, env, headers, url) {
 
   if (action === "revoke") {
     const current = await env.KNOWLEDGE_DB.prepare(
-      "SELECT consent_id, guardian_id, subject_id, subject_age, consent_scope, status FROM health_guardian_consents WHERE consent_id = ?"
+      "SELECT consent_id, guardian_id, subject_id, subject_age, consent_scope, status, last_revocation_event_id FROM health_guardian_consents WHERE consent_id = ?"
     ).bind(consentId).first();
     if (!current) return Response.json({ error: "Consent not found for this verified guardian." }, { status: 404, headers });
+
     const identity = await verifyGuardianIdentity(request, env, current.subject_id, current.subject_age);
     if (!identity || identity.guardian_id !== current.guardian_id) {
       return Response.json({ error: "Verified guardian authority is required to revoke this consent." }, { status: 403, headers });
     }
-    if (current.status === "revoked") return Response.json({ consent_id: consentId, status: "revoked", idempotent_replay: true }, { headers });
-    const updateConsent = env.KNOWLEDGE_DB.prepare(
-      "UPDATE health_guardian_consents SET status = 'revoked', updated_at = CURRENT_TIMESTAMP WHERE consent_id = ? AND guardian_id = ? AND status = 'active'"
-    ).bind(consentId, identity.guardian_id);
-    const disableRag = env.KNOWLEDGE_DB.prepare(
-      "UPDATE health_knowledge SET rag_enabled = 0, modified_at = CURRENT_TIMESTAMP WHERE consent_id = ?"
-    ).bind(consentId);
-    const insertEvent = env.KNOWLEDGE_DB.prepare(
-      "INSERT INTO health_guardian_consent_events (event_id, consent_id, guardian_id, action, consent_scope, verified_at) VALUES (?, ?, ?, 'revoke', ?, ?)"
-    ).bind(eventId, consentId, identity.guardian_id, current.consent_scope, now);
-    const guard = env.KNOWLEDGE_DB.prepare("INSERT INTO health_guardian_consent_batch_guard (guard_id) VALUES (?)").bind(eventId);
-    try {
-      const results = await env.KNOWLEDGE_DB.batch([updateConsent, disableRag, insertEvent, guard]);
-      if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 || Number(results?.[2]?.meta?.changes ?? 0) !== 1) {
-        return Response.json({ error: "Consent revocation could not be confirmed." }, { status: 409, headers });
+    if (current.status === "revoked") {
+      const replayAudit = current.last_revocation_event_id
+        ? await env.KNOWLEDGE_DB.prepare(
+            "SELECT EXISTS (SELECT 1 FROM health_guardian_consent_events WHERE event_id = ? AND consent_id = ? AND guardian_id = ? AND action = 'revoke') AS revocation_audited"
+          ).bind(current.last_revocation_event_id, consentId, identity.guardian_id).first()
+        : null;
+
+      if (replayAudit?.revocation_audited === 1) {
+        const replayRag = await env.KNOWLEDGE_DB.prepare(
+          "SELECT COUNT(*) AS enabled_count FROM health_knowledge WHERE consent_id = ? AND COALESCE(rag_enabled, 0) != 0"
+        ).bind(consentId).first();
+
+        if (Number(replayRag?.enabled_count ?? 0) === 0) {
+          return Response.json({ consent_id: consentId, status: "revoked", idempotent_replay: true }, { headers });
+        }
+
+        return Response.json({
+          error: "Revoked consent has matching audit but linked RAG records are still enabled."
+        }, { status: 503, headers });
       }
-      return Response.json({ consent_id: consentId, status: "revoked", rag_disabled: true, audit_event_id: eventId }, { headers });
+
+      return Response.json({
+        error: "Revoked consent is missing its matching audit event."
+      }, { status: 503, headers });
+    }
+
+    const updateConsent = env.KNOWLEDGE_DB.prepare(
+      "UPDATE health_guardian_consents SET status = 'revoked', last_revocation_event_id = ?, updated_at = CURRENT_TIMESTAMP WHERE consent_id = ? AND guardian_id = ? AND status = 'active'"
+    ).bind(eventId, consentId, identity.guardian_id);
+
+    const disableRag = env.KNOWLEDGE_DB.prepare(
+      "UPDATE health_knowledge SET rag_enabled = 0, modified_at = CURRENT_TIMESTAMP WHERE consent_id = ? AND EXISTS (SELECT 1 FROM health_guardian_consents WHERE consent_id = ? AND guardian_id = ? AND status = 'revoked' AND last_revocation_event_id = ?)"
+    ).bind(consentId, consentId, identity.guardian_id, eventId);
+
+    const insertEvent = env.KNOWLEDGE_DB.prepare(
+      "INSERT INTO health_guardian_consent_events (event_id, consent_id, guardian_id, action, consent_scope, verified_at) SELECT ?, consent_id, guardian_id, 'revoke', consent_scope, ? FROM health_guardian_consents WHERE consent_id = ? AND guardian_id = ? AND status = 'revoked' AND last_revocation_event_id = ?"
+    ).bind(eventId, now, consentId, identity.guardian_id, eventId);
+
+    const guard = env.KNOWLEDGE_DB.prepare(
+      "INSERT INTO health_guardian_consent_batch_guard (guard_id) VALUES (?)"
+    ).bind(eventId);
+
+    try {
+      await env.KNOWLEDGE_DB.batch([updateConsent, disableRag, insertEvent, guard]);
+      return Response.json({
+        consent_id: consentId,
+        status: "revoked",
+        rag_disabled: true,
+        audit_event_id: eventId
+      }, { headers });
     } catch {
-      return Response.json({ error: "Consent revocation failed; no partial change was committed." }, { status: 503, headers });
+      const latest = await env.KNOWLEDGE_DB.prepare(
+        "SELECT c.status, c.last_revocation_event_id, EXISTS (SELECT 1 FROM health_guardian_consent_events e WHERE e.event_id = c.last_revocation_event_id AND e.consent_id = c.consent_id AND e.guardian_id = c.guardian_id AND e.action = 'revoke') AS revocation_audited FROM health_guardian_consents c WHERE c.consent_id = ? AND c.guardian_id = ?"
+      ).bind(consentId, identity.guardian_id).first();
+
+      if (latest?.status === "revoked" && latest?.revocation_audited === 1) {
+        const latestRag = await env.KNOWLEDGE_DB.prepare(
+          "SELECT COUNT(*) AS enabled_count FROM health_knowledge WHERE consent_id = ? AND COALESCE(rag_enabled, 0) != 0"
+        ).bind(consentId).first();
+
+        if (Number(latestRag?.enabled_count ?? 0) === 0) {
+          return Response.json({ consent_id: consentId, status: "revoked", idempotent_replay: true }, { headers });
+        }
+
+        return Response.json({
+          error: "Revoked consent has matching audit but linked RAG records are still enabled."
+        }, { status: 503, headers });
+      }
+
+      return Response.json({
+        error: "Consent revocation failed; no partial change was committed."
+      }, { status: 503, headers });
     }
   }
   return Response.json({ error: "action must be grant or revoke." }, { status: 400, headers });

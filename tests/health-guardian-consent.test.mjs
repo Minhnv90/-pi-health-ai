@@ -17,7 +17,8 @@ function applyMigrations(db) {
     "migrations/0003_health_review_audit.sql",
     "migrations/0004_health_review_lifecycle.sql",
     "migrations/0005_health_review_events.sql",
-    "migrations/0006_health_guardian_consent.sql"
+    "migrations/0006_health_guardian_consent.sql",
+    "migrations/0007_guardian_atomic_revoke.sql"
   ]) db.exec(readFileSync(file, "utf8"));
 }
 
