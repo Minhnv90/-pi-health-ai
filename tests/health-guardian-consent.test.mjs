@@ -143,7 +143,7 @@ test("guardian revocation disables linked RAG immediately and appends immutable 
     assert.equal(db.prepare("SELECT rag_enabled FROM health_knowledge WHERE id=?").get("child-record-003").rag_enabled, 1);
 
     const revoked = await call(db, "/api/guardian/consent", {
-      action: "revoke", consent_id: "consent-child-003"
+      action: "revoke", consent_id: "consent-child-003", guardian_id: GUARDIAN_ID
     }, GUARDIAN_AUTH);
     assert.equal(revoked.response.status, 200);
     assert.equal(revoked.data.status, "revoked");
