@@ -154,9 +154,13 @@ async function handleGuardianConsent(request, env, headers, url) {
 
   if (action === "revoke") {
     const current = await env.KNOWLEDGE_DB.prepare(
-      "SELECT consent_id, guardian_id, consent_scope, status FROM health_guardian_consents WHERE consent_id = ?"
+      "SELECT consent_id, guardian_id, subject_id, subject_age, consent_scope, status FROM health_guardian_consents WHERE consent_id = ?"
     ).bind(consentId).first();
-    if (!current || current.guardian_id !== identity.guardian_id) return Response.json({ error: "Consent not found for this verified guardian." }, { status: 404, headers });
+    if (!current) return Response.json({ error: "Consent not found for this verified guardian." }, { status: 404, headers });
+    const identity = await verifyGuardianIdentity(request, env, current.subject_id, current.subject_age);
+    if (!identity || identity.guardian_id !== current.guardian_id || safeText(body.guardian_id, 200) !== identity.guardian_id) {
+      return Response.json({ error: "Verified guardian authority is required to revoke this consent." }, { status: 403, headers });
+    }
     if (current.status === "revoked") return Response.json({ consent_id: consentId, status: "revoked", idempotent_replay: true }, { headers });
     const updateConsent = env.KNOWLEDGE_DB.prepare(
       "UPDATE health_guardian_consents SET status = 'revoked', updated_at = CURRENT_TIMESTAMP WHERE consent_id = ? AND guardian_id = ? AND status = 'active'"
