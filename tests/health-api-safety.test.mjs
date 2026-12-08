@@ -11,6 +11,7 @@ const baseEnv = () => ({
   ALLOWED_ORIGINS: "https://minhnv90.github.io",
   AI_MODEL: "test-model",
   AI: { run: async () => ({ response: "Thông tin giáo dục sức khỏe tổng quát." }) },
+  GUARDIAN_IDENTITY_VERIFIER: { fetch: async request => { const body = await request.json(); return Response.json({ verified: true, guardian_id: "guardian-test", verified_subject_id: body.subject_id, is_guardian: true }); } },
   KNOWLEDGE_DB: { prepare: sql => ({ bind: (...values) => ({
     first: async () => sql.includes("FROM health_guardian_consents")
       ? { status: "active", guardian_id: "safety-guardian", subject_id: "safety-child", subject_age: 10, consent_scope: JSON.stringify(["health_assist"]) } : null,
