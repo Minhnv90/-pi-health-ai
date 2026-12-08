@@ -10,7 +10,11 @@ const baseEnv = () => ({
   ALLOWED_ORIGINS: "https://minhnv90.github.io",
   AI_MODEL: "test-model",
   AI: { run: async () => ({ response: "Thông tin giáo dục sức khỏe tổng quát." }) },
-  KNOWLEDGE_DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) }
+  KNOWLEDGE_DB: { prepare: sql => ({ bind: (...values) => ({
+    first: async () => sql.includes("FROM health_guardian_consents")
+      ? { status: "active", consent_scope: JSON.stringify(["health_assist"]) } : null,
+    all: async () => ({ results: [] })
+  }) }) }
 });
 
 test("HEALTH SI rejects absent consent before invoking AI", async () => {
@@ -23,17 +27,17 @@ test("HEALTH SI rejects absent consent before invoking AI", async () => {
 });
 
 test("HEALTH SI rejects foreign browser origins", async () => {
-  const response = await worker.fetch(makeRequest(JSON.stringify({ question: "Giấc ngủ là gì?", consent: true }), "https://evil.example"), baseEnv(), {});
+  const response = await worker.fetch(makeRequest(JSON.stringify({ question: "Giấc ngủ là gì?", consent_id: "test-consent" }), "https://evil.example"), baseEnv(), {});
   assert.equal(response.status, 403);
 });
 
-test("HEALTH SI requires a non-empty question and explicit consent", async () => {
-  const response = await worker.fetch(makeRequest(JSON.stringify({ question: " ", consent: true })), baseEnv(), {});
+test("HEALTH SI requires a non-empty question and verified consent contract", async () => {
+  const response = await worker.fetch(makeRequest(JSON.stringify({ question: " ", consent_id: "test-consent" })), baseEnv(), {});
   assert.equal(response.status, 400);
 });
 
-test("HEALTH SI accepted education request returns a non-clinical disclaimer", async () => {
-  const response = await worker.fetch(makeRequest(JSON.stringify({ question: "Giấc ngủ là gì?", consent: true })), baseEnv(), {});
+test("HEALTH SI accepted education request requires active scoped consent and returns a non-clinical disclaimer", async () => {
+  const response = await worker.fetch(makeRequest(JSON.stringify({ question: "Giấc ngủ là gì?", consent_id: "test-consent" })), baseEnv(), {});
   assert.equal(response.status, 200);
   const payload = await response.json();
   assert.equal(payload.answer, "Thông tin giáo dục sức khỏe tổng quát.");
