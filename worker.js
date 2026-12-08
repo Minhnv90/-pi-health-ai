@@ -88,7 +88,7 @@ async function searchKnowledge(env, question, limit = 5, consentId = "") {
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND (consent_id IS NULL OR consent_id = ?) AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND review_due_at IS NOT NULL AND trim(review_due_at) <> '' AND datetime(review_due_at) IS NOT NULL AND datetime(review_due_at) > CURRENT_TIMESTAMP AND (consent_id IS NULL OR consent_id = ?) AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
   const binds = [consentId || ""];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
@@ -402,7 +402,9 @@ async function handleKnowledge(request, env, headers, url) {
     const placeholders = KNOWLEDGE_FIELDS.map(() => "?").join(",");
     const auditFields = new Set(["reviewer", "approved_by", "approved_at", "review_action", "reviewed_by", "reviewed_at", "review_reason"]);
     const updates = KNOWLEDGE_FIELDS.filter(field => field !== "id" && !auditFields.has(field)).map(field => field + "=excluded." + field).join(",");
-    const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", modified_at=CURRENT_TIMESTAMP";
+    // Any content resubmission invalidates the previous review decision. The row version
+    // advances atomically so an approval request carrying the old expected_version fails CAS.
+    const sql = "INSERT INTO " + KNOWLEDGE_TABLE + " (" + KNOWLEDGE_FIELDS.join(",") + ") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " + updates + ", version=health_knowledge.version+1, last_transition_id=NULL, reviewer='', approved_by=NULL, approved_at=NULL, review_action=NULL, reviewed_by=NULL, reviewed_at=NULL, review_reason=NULL, approval_status='needs_review', rag_enabled=0, modified_at=CURRENT_TIMESTAMP";
     await env.KNOWLEDGE_DB.prepare(sql).bind(...values).run();
     return Response.json({ saved: true, id, approval_status: approval, rag_enabled: false }, { headers });
   }
@@ -414,7 +416,7 @@ export default {
     const task = (async () => {
       if (!env.KNOWLEDGE_DB) throw new Error('Knowledge database unavailable');
       const result = await env.KNOWLEDGE_DB.prepare(
-        "SELECT id FROM health_knowledge WHERE approval_status = 'approved' AND source_url LIKE 'https://%' AND trim(body) <> '' AND (review_due_at IS NULL OR review_due_at = '' OR datetime(review_due_at) <= CURRENT_TIMESTAMP) ORDER BY review_due_at LIMIT 20"
+        "SELECT id FROM health_knowledge WHERE approval_status = 'approved' AND source_url LIKE 'https://%' AND trim(body) <> '' AND (review_due_at IS NULL OR trim(review_due_at) = '' OR datetime(review_due_at) IS NULL OR datetime(review_due_at) <= CURRENT_TIMESTAMP) ORDER BY review_due_at LIMIT 20"
       ).all();
       const ids = (result.results || []).map(row => String(row.id || '')).filter(Boolean);
       console.log('HEALTH SI knowledge review queue:', JSON.stringify({ due: ids.length, record_ids: ids }));
