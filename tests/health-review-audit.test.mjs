@@ -17,7 +17,8 @@ function makeDb() {
     "migrations/0002_health_rag_eligibility.sql",
     "migrations/0003_health_review_audit.sql",
     "migrations/0004_health_review_lifecycle.sql",
-    "migrations/0005_health_review_events.sql"
+    "migrations/0005_health_review_events.sql",
+    "migrations/0006_health_guardian_consent.sql"
   ]) db.exec(readFileSync(file, "utf8"));
   return db;
 }
