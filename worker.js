@@ -71,7 +71,7 @@ const cors = (request, env) => {
 
 
 const KNOWLEDGE_TABLE = "health_knowledge";
-const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
+const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason","consent_id"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 function secureTokenEqual(provided, expected) {
@@ -88,14 +88,102 @@ async function searchKnowledge(env, question, limit = 5) {
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND (consent_id IS NULL OR consent_id = '' OR EXISTS (SELECT 1 FROM health_guardian_consents c WHERE c.consent_id = health_knowledge.consent_id AND c.status = 'active')) AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
   const binds = [];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
   const result = await env.KNOWLEDGE_DB.prepare(sql).bind(...binds).all();
   return result.results || [];
 }
+
+async function verifyGuardianIdentity(request, env) {
+  const verifier = env.GUARDIAN_IDENTITY_VERIFIER;
+  const authorization = request.headers.get("Authorization") || "";
+  if (!verifier || typeof verifier.fetch !== "function" || !authorization.startsWith("Bearer ") || authorization.length < 12) return null;
+  try {
+    const response = await verifier.fetch(new Request("https://guardian-identity.internal/verify", {
+      method: "POST",
+      headers: { "Authorization": authorization, "Content-Type": "application/json" },
+      body: JSON.stringify({ purpose: "health_guardian_consent" })
+    }));
+    if (!response.ok) return null;
+    const identity = await response.json();
+    if (identity?.verified !== true || typeof identity.guardian_id !== "string" || !identity.guardian_id.trim()) return null;
+    return { guardian_id: identity.guardian_id.trim(), is_guardian: identity.is_guardian === true };
+  } catch { return null; }
+}
+
+async function handleGuardianConsent(request, env, headers, url) {
+  if (url.pathname !== "/api/guardian/consent" || request.method !== "POST") return null;
+  if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
+  const identity = await verifyGuardianIdentity(request, env);
+  if (!identity) return Response.json({ error: "Verified guardian identity required." }, { status: 403, headers });
+  let body;
+  try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+  const action = safeText(body.action, 12);
+  const consentId = safeText(body.consent_id, 128);
+  if (!consentId || !/^[A-Za-z0-9_-]+$/.test(consentId)) return Response.json({ error: "A valid consent_id is required." }, { status: 400, headers });
+  const now = new Date().toISOString();
+  const eventId = crypto.randomUUID();
+
+  if (action === "grant") {
+    const subjectId = safeText(body.subject_id, 128);
+    const age = body.subject_age;
+    const scopes = body.consent_scope;
+    if (!identity.is_guardian) return Response.json({ error: "Verified guardian authority is required." }, { status: 403, headers });
+    if (!subjectId || !Number.isSafeInteger(age) || age < 0 || age > 17 ||
+        !Array.isArray(scopes) || !scopes.length ||
+        scopes.some(scope => !["health_assist", "knowledge_rag", "learning_support"].includes(scope))) {
+      return Response.json({ error: "subject_id, child subject_age, and a valid consent_scope are required." }, { status: 400, headers });
+    }
+    const scopeJson = JSON.stringify([...new Set(scopes)]);
+    try {
+      const insertConsent = env.KNOWLEDGE_DB.prepare(
+        "INSERT INTO health_guardian_consents (consent_id, guardian_id, subject_id, subject_age, consent_scope, verified_at, status) VALUES (?, ?, ?, ?, ?, ?, 'active')"
+      ).bind(consentId, identity.guardian_id, subjectId, age, scopeJson, now);
+      const insertEvent = env.KNOWLEDGE_DB.prepare(
+        "INSERT INTO health_guardian_consent_events (event_id, consent_id, guardian_id, action, consent_scope, verified_at) VALUES (?, ?, ?, 'grant', ?, ?)"
+      ).bind(eventId, consentId, identity.guardian_id, scopeJson, now);
+      const guard = env.KNOWLEDGE_DB.prepare("INSERT INTO health_guardian_consent_batch_guard (guard_id) VALUES (?)").bind(eventId);
+      await env.KNOWLEDGE_DB.batch([insertConsent, insertEvent, guard]);
+      return Response.json({ consent_id: consentId, guardian_id: identity.guardian_id, subject_age: age, consent_scope: JSON.parse(scopeJson), verified_at: now, status: "active" }, { status: 201, headers });
+    } catch {
+      return Response.json({ error: "Consent grant could not be recorded." }, { status: 409, headers });
+    }
+  }
+
+  if (action === "revoke") {
+    const current = await env.KNOWLEDGE_DB.prepare(
+      "SELECT consent_id, guardian_id, consent_scope, status FROM health_guardian_consents WHERE consent_id = ?"
+    ).bind(consentId).first();
+    if (!current || current.guardian_id !== identity.guardian_id) return Response.json({ error: "Consent not found for this verified guardian." }, { status: 404, headers });
+    if (current.status === "revoked") return Response.json({ consent_id: consentId, status: "revoked", idempotent_replay: true }, { headers });
+    const updateConsent = env.KNOWLEDGE_DB.prepare(
+      "UPDATE health_guardian_consents SET status = 'revoked', updated_at = CURRENT_TIMESTAMP WHERE consent_id = ? AND guardian_id = ? AND status = 'active'"
+    ).bind(consentId, identity.guardian_id);
+    const disableRag = env.KNOWLEDGE_DB.prepare(
+      "UPDATE health_knowledge SET rag_enabled = 0, modified_at = CURRENT_TIMESTAMP WHERE consent_id = ?"
+    ).bind(consentId);
+    const insertEvent = env.KNOWLEDGE_DB.prepare(
+      "INSERT INTO health_guardian_consent_events (event_id, consent_id, guardian_id, action, consent_scope, verified_at) VALUES (?, ?, ?, 'revoke', ?, ?)"
+    ).bind(eventId, consentId, identity.guardian_id, current.consent_scope, now);
+    const guard = env.KNOWLEDGE_DB.prepare("INSERT INTO health_guardian_consent_batch_guard (guard_id) VALUES (?)").bind(eventId);
+    try {
+      const results = await env.KNOWLEDGE_DB.batch([updateConsent, disableRag, insertEvent, guard]);
+      if (Number(results?.[0]?.meta?.changes ?? 0) !== 1 || Number(results?.[2]?.meta?.changes ?? 0) !== 1) {
+        return Response.json({ error: "Consent revocation could not be confirmed." }, { status: 409, headers });
+      }
+      return Response.json({ consent_id: consentId, status: "revoked", rag_disabled: true, audit_event_id: eventId }, { headers });
+    } catch {
+      return Response.json({ error: "Consent revocation failed; no partial change was committed." }, { status: 503, headers });
+    }
+  }
+  return Response.json({ error: "action must be grant or revoke." }, { status: 400, headers });
+}
+
 async function handleKnowledge(request, env, headers, url) {
+  const consentResponse = await handleGuardianConsent(request, env, headers, url);
+  if (consentResponse) return consentResponse;
   if (url.pathname === "/api/knowledge/search" && request.method === "POST") {
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
     let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
@@ -286,14 +374,20 @@ export default {
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
     }
-    if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
-      return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
-    }
     let body;
     try { body = await request.json(); } catch {
       return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
     }
-    if (body.consent !== true) return Response.json({ error: "Explicit consent is required." }, { status: 400, headers });
+    const consentId = safeText(body.consent_id, 128);
+    if (!consentId) return Response.json({ error: "A verified consent_id is required; boolean consent is not accepted." }, { status: 400, headers });
+    const consent = await env.KNOWLEDGE_DB?.prepare("SELECT status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(consentId).first();
+    if (!consent || consent.status !== "active") return Response.json({ error: "Active verified consent is required." }, { status: 403, headers });
+    let consentScopes;
+    try { consentScopes = JSON.parse(consent.consent_scope); } catch { consentScopes = []; }
+    if (!Array.isArray(consentScopes) || !consentScopes.includes("health_assist")) return Response.json({ error: "Consent scope does not permit health assistance." }, { status: 403, headers });
+    if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
+      return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
+    }
     const question = typeof body.question === "string" ? body.question.trim() : "";
     if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
     let knowledge = [];
