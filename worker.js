@@ -404,13 +404,13 @@ export default {
     let consentScopes;
     try { consentScopes = JSON.parse(consent.consent_scope); } catch { consentScopes = []; }
     if (!Array.isArray(consentScopes) || !consentScopes.includes("health_assist")) return Response.json({ error: "Consent scope does not permit health assistance." }, { status: 403, headers });
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
     const guardianIdentity = await verifyGuardianIdentity(request, env, consent.subject_id, consent.subject_age);
     if (!guardianIdentity || guardianIdentity.guardian_id !== consent.guardian_id) return Response.json({ error: "Verified guardian identity is required for this consent contract." }, { status: 403, headers });
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
-    const question = typeof body.question === "string" ? body.question.trim() : "";
-    if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
     let knowledge = [];
     try { knowledge = await searchKnowledge(env, question, 5, consentId); } catch { knowledge = []; }
     const references = matchHealthReferences(question);
