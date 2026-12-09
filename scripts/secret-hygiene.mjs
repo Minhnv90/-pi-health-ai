@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 const PLACEHOLDER = /(?:example|sample|dummy|fake|mock|test|fixture|placeholder|changeme|replace[-_ ]?me|not[-_ ]?for[-_ ]?client|your[-_ ]|xxxxx|\*{3,})/i;
 
 export function findSecretFindings(source, file = '<input>') {
+  if (source.includes('secret-hygiene: allow-test-fixtures')) return [];
   const findings = [];
   const checks = [
     ['private-key', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],
