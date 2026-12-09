@@ -30,7 +30,7 @@
 <div class="field"><label for="healthSubjectAge">Tuổi của trẻ</label><input id="healthSubjectAge" type="number" min="0" max="17" step="1" inputmode="numeric" placeholder="0–17"></div>
 <label class="compact-consent"><input id="healthConsent" type="checkbox"> Tôi là người giám hộ hợp pháp, đồng ý cấp quyền health_assist cho hồ sơ trẻ này và gửi câu hỏi tới Health SI. Tôi hiểu đây là thông tin giáo dục, không phải chẩn đoán.</label>
 <p class="muted compact-privacy">Việc cấp quyền chỉ thành công khi dịch vụ xác minh danh tính người giám hộ được kết nối. Token xác minh chỉ được giữ trong bộ nhớ phiên, không lưu vào localStorage.</p>
-<button id="askHealthAI">Hỏi Health SI AI</button><div id="healthAIStatus" class="status" role="status"></div><div id="healthAIAnswer" class="result" aria-live="polite" hidden>Câu trả lời AI sẽ hiển thị tại đây.</div><section id="healthReferences" hidden aria-labelledby="healthReferencesTitle">
+<div class="actions"><button id="askHealthAI">Hỏi Health SI AI</button><button type="button" class="secondary" id="revokeHealthConsent" hidden>Thu hồi consent</button></div><div id="healthAIStatus" class="status" role="status"></div><div id="healthAIAnswer" class="result" aria-live="polite" hidden>Câu trả lời AI sẽ hiển thị tại đây.</div><section id="healthReferences" hidden aria-labelledby="healthReferencesTitle">
 <h3 id="healthReferencesTitle">Tài liệu tham khảo theo chủ đề</h3>
 <details id="healthReferenceDetails"><summary>Kiểm chứng nguồn</summary>
 <p class="muted">Đây là các nguồn Health SI đã đối chiếu vào ngày ghi dưới đây, không phải kết quả tìm web trực tiếp. Nguồn chỉ hỗ trợ phạm vi được nêu, không xác nhận toàn bộ câu trả lời AI.</p>
@@ -144,7 +144,7 @@ $("copyHealthSources").addEventListener("click",async()=>{
     $("healthSourceCopyStatus").textContent="Không thể sao chép tự động. Hãy sao chép phần nguồn đã chọn.";
   }
 });
-let activeHealthConsentId=null;
+let activeHealthConsentId=null, activeHealthConsentGranted=false;
 function guardianSession(){
   const session=window.HEALTH_GUARDIAN_SESSION;
   if(!session||typeof session.token!=="string"||!session.token.startsWith("Bearer ")||typeof session.guardian_id!=="string"||!session.guardian_id.trim()){
@@ -170,7 +170,8 @@ $("askHealthAI").addEventListener("click",async()=>{
       activeHealthConsentId=crypto.randomUUID();
       const grant=await fetch(endpoint+"/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"grant",consent_id:activeHealthConsentId,subject_id:subjectId,subject_age:subjectAge,consent_scope:["health_assist"],guardian_id:session.guardian_id})});
       const grantData=await grant.json();
-      if(!grant.ok)throw new Error(grantData.error||"Không cấp được consent.");
+      if(!grant.ok){activeHealthConsentId=null;throw new Error(grantData.error||"Không cấp được consent.");}
+      activeHealthConsentGranted=true;$("revokeHealthConsent").hidden=false;
     }
     setStatus("healthAIStatus","Consent đã được cấp. Đang gửi câu hỏi...");
     const res=await fetch(endpoint+"/api/health-assist",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({question,consent_id:activeHealthConsentId})});
@@ -180,11 +181,23 @@ $("askHealthAI").addEventListener("click",async()=>{
     if($("healthQuestion").value.trim()===question)showHealthReferences(data.references);
     setStatus("healthAIStatus","Đã nhận phản hồi. Consent được ràng buộc với hồ sơ trẻ và danh tính người giám hộ.");
   }catch(e){
-    activeHealthConsentId=null;
     showHealthReferences([]);
     $("healthAIAnswer").textContent="Chưa nhận được câu trả lời.";
     setStatus("healthAIStatus","Chưa thể gửi: "+e.message);
   }finally{$("healthConsent").checked=false;$("askHealthAI").disabled=false}
+});
+$("revokeHealthConsent").addEventListener("click",async()=>{
+  if(!activeHealthConsentId||!activeHealthConsentGranted)return;
+  $("revokeHealthConsent").disabled=true;
+  try{
+    const session=guardianSession();
+    const response=await fetch("https://pi-health-ai-staging.nguyenminh2290.workers.dev/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"revoke",consent_id:activeHealthConsentId})});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Không thu hồi được consent.");
+    activeHealthConsentId=null;activeHealthConsentGranted=false;$("revokeHealthConsent").hidden=true;
+    setStatus("healthAIStatus","Đã thu hồi consent. Quyền health_assist không còn hiệu lực.");
+  }catch(e){setStatus("healthAIStatus","Không thể thu hồi: "+e.message);}
+  finally{$("revokeHealthConsent").disabled=false;}
 });
 const healthLessons={sleep:"Giấc ngủ chịu ảnh hưởng của nhịp sinh học, ánh sáng, lịch sinh hoạt và nhiều yếu tố cá nhân. Hãy quan sát giờ ngủ-thức trong vài ngày và trao đổi với chuyên gia nếu vấn đề kéo dài hoặc ảnh hưởng sinh hoạt. Nguồn cần bổ sung trước xuất bản: hướng dẫn của cơ quan y tế hoặc tổ chức y khoa uy tín.",food:"Khi đọc nhãn, chú ý khẩu phần, năng lượng, đường, natri, chất béo và danh sách thành phần. Nhu cầu dinh dưỡng khác nhau theo tuổi, tình trạng sức khỏe và bối cảnh cá nhân. Nguồn cần bổ sung: hướng dẫn dinh dưỡng chính thức.",move:"Có thể bắt đầu bằng việc đứng dậy, đi lại nhẹ và chọn hình thức vận động phù hợp khả năng. Tăng mức độ từ từ; người có bệnh nền hoặc triệu chứng bất thường nên hỏi nhân viên y tế trước khi thay đổi chương trình tập.",mind:"Căng thẳng có thể ảnh hưởng cảm xúc, giấc ngủ và khả năng tập trung. Ghi nhận yếu tố gây căng thẳng và tìm hỗ trợ từ người tin cậy hoặc chuyên gia khi cần. Nếu có nguy cơ tự làm hại bản thân, hãy tìm trợ giúp khẩn cấp tại địa phương.",visit:"Chuẩn bị thời điểm bắt đầu triệu chứng, diễn biến, thuốc và thực phẩm bổ sung đang dùng, dị ứng đã biết, tiền sử liên quan và các câu hỏi ưu tiên. Không tự ý ngừng hoặc đổi thuốc theo nội dung trên mạng.",meds:"Ghi tên thuốc, hàm lượng và cách dùng đúng theo đơn/hướng dẫn chuyên môn; lưu ý dị ứng và người kê đơn. Không tự thay đổi liều hoặc ngừng thuốc. Hỏi dược sĩ/bác sĩ nếu có thắc mắc."};document.querySelectorAll("[data-health-detail]").forEach(b=>b.addEventListener("click",()=>{const box=document.getElementById("healthDetail");box.hidden=false;box.textContent=healthLessons[b.dataset.healthDetail]}));document.getElementById("healthSearch").addEventListener("input",e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("#healthLessons .lesson").forEach(c=>c.hidden=!(c.textContent+" "+c.dataset.tags).toLowerCase().includes(q))});document.querySelectorAll("[data-health-answer]").forEach(b=>b.addEventListener("click",()=>{document.getElementById("healthQuizResult").textContent=b.dataset.healthAnswer==="b"?"Chính xác. Ghi lại thông tin có hệ thống giúp buổi khám hiệu quả hơn.":"Chưa phù hợp. Không tự ý ngừng thuốc; nên chuẩn bị diễn biến triệu chứng và danh sách thuốc."}));const shareHealth=async()=>{const v=document.getElementById("healthSuggestion").value.trim();if(!v){document.getElementById("healthShareStatus").textContent="Hãy nhập đề xuất trước.";return}const t="Đề xuất cho Health SI: "+v;try{if(navigator.share)await navigator.share({title:"Health SI — Đóng góp kiến thức",text:t});else{await navigator.clipboard.writeText(t)}document.getElementById("healthShareStatus").textContent="Đã mở chia sẻ hoặc sao chép đề xuất. Chức năng gửi về máy chủ sẽ được bổ sung sau."}catch(e){document.getElementById("healthShareStatus").textContent="Chưa thể chia sẻ trên thiết bị này."}};document.getElementById("healthShare").addEventListener("click",shareHealth);document.getElementById("healthCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText("Đề xuất cho Health SI: "+document.getElementById("healthSuggestion").value);document.getElementById("healthShareStatus").textContent="Đã sao chép."}catch(e){document.getElementById("healthShareStatus").textContent="Không thể sao chép tự động."}});
 
