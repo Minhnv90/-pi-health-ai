@@ -4,6 +4,7 @@ on:
     branches:
       - staging/si-handover
       - fix/health-rag-gate-staging-20261204
+      - fix/health-guardian-input-validation-20261209
     paths:
       - 'worker.js'
       - 'wrangler.toml'
