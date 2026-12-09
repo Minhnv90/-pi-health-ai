@@ -46,7 +46,8 @@ jobs:
             migrations/0003_health_review_audit.sql \
             migrations/0004_health_review_lifecycle.sql \
             migrations/0005_health_review_events.sql \
-            migrations/0006_health_guardian_consent.sql
+            migrations/0006_health_guardian_consent.sql \
+            migrations/0007_guardian_atomic_revoke.sql
           do
             echo "===== D1 LOCAL MIGRATION: $migration =====" | tee -a artifacts/health-d1-local.log
             npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --file "$migration" 2>&1 | tee -a artifacts/health-d1-local.log
