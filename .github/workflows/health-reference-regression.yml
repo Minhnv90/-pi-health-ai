@@ -4,9 +4,13 @@ on:
     branches:
       - staging/si-handover
       - fix/health-rag-gate-staging-20261204
+      - chore/auto-qa-hardening-2026-12-09
+      - fix/p0-guardian-consent-contract-20261209
     paths:
       - 'worker.js'
+      - 'index.html'
       - 'wrangler.toml'
+      - 'wrangler.staging.toml'
       - 'migrations/**'
       - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
@@ -18,9 +22,11 @@ on:
       - fix/health-rag-gate-staging-20261204
       - test/health-review-negative-consent-v1
       - chore/auto-qa-hardening-2026-12-09
+      - fix/p0-guardian-consent-contract-20261209
     paths:
       - 'worker.js'
       - 'wrangler.toml'
+      - 'wrangler.staging.toml'
       - 'migrations/**'
       - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
@@ -36,6 +42,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate staging Worker package without deployment
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.staging.toml
       - name: Apply HEALTH SI migrations to Wrangler D1 Local only
         shell: bash
         run: |
@@ -56,7 +64,7 @@ jobs:
           echo "===== D1 LOCAL SCHEMA ASSERTIONS =====" | tee -a artifacts/health-d1-local.log
           npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('health_guardian_consents','health_guardian_consent_events','health_knowledge'); SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'health_guardian_consent_events_no_%' ORDER BY name;" 2>&1 | tee -a artifacts/health-d1-local.log
       - name: Run complete existing regression plus guardian consent tests
-        run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs
+        run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs tests/health-frontend-guardian-contract.test.mjs
       - name: Upload D1 Local migration log
         if: always()
         uses: actions/upload-artifact@v4
