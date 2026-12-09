@@ -9,6 +9,7 @@ on:
       - 'wrangler.toml'
       - 'migrations/**'
       - 'tests/**'
+      - 'scripts/**'
       - '.github/workflows/health-reference-regression.yml'
   push:
     branches:
@@ -23,6 +24,7 @@ on:
       - 'wrangler.toml'
       - 'migrations/**'
       - 'tests/**'
+      - 'scripts/**'
       - '.github/workflows/health-reference-regression.yml'
   workflow_dispatch:
 permissions:
@@ -36,6 +38,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Secret hygiene regression
+        run: |
+          node --test tests/secret-hygiene.test.mjs
+          node scripts/secret-hygiene.mjs
       - name: Apply HEALTH SI migrations to Wrangler D1 Local only
         shell: bash
         run: |
