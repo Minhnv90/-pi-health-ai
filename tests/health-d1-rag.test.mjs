@@ -37,12 +37,19 @@ function makeDb(seed = []) {
                 const incoming = Object.fromEntries(columns.map((column, i) => [column, values[i]]));
                 const existing = records.get(incoming.id);
                 if (existing) {
-                  const updateClause = sql.split("DO UPDATE SET ")[1].split(", modified_at=")[0];
-                  for (const assignment of updateClause.split(",")) {
-                    const column = assignment.split("=")[0];
-                    existing[column] = incoming[column];
+                  for (const column of columns) {
+                    if (column !== "id" && !["reviewer","approved_by","approved_at","review_action","reviewed_by","reviewed_at","review_reason"].includes(column)) {
+                      existing[column] = incoming[column];
+                    }
                   }
-                  existing.modified_at = "2026-12-04T00:00:00.000Z";
+                  existing.version = Number(existing.version || 1) + 1;
+                  existing.last_transition_id = null;
+                  Object.assign(existing, {
+                    reviewer: "", approved_by: null, approved_at: null,
+                    review_action: null, reviewed_by: null, reviewed_at: null,
+                    review_reason: null, approval_status: "needs_review", rag_enabled: 0,
+                    modified_at: "2026-12-04T00:00:00.000Z"
+                  });
                 } else {
                   records.set(incoming.id, incoming);
                 }
@@ -95,11 +102,15 @@ function makeDb(seed = []) {
             async all() {
               calls++;
               assert.match(sql, /approval_status = 'approved' AND rag_enabled = 1/);
+              assert.match(sql, /datetime\(review_due_at\) IS NOT NULL/);
+              assert.match(sql, /datetime\(review_due_at\) > CURRENT_TIMESTAMP/);
               const terms = values.slice(0, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
-              const rows = [...records.values()].filter(row =>
-                row.approval_status === "approved" && row.rag_enabled === 1 &&
-                terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)))
-              );
+              const rows = [...records.values()].filter(row => {
+                const due = String(row.review_due_at || "").trim();
+                const dueAllowed = !due || (Number.isFinite(Date.parse(due)) && Date.parse(due) > Date.now());
+                return row.approval_status === "approved" && row.rag_enabled === 1 && dueAllowed &&
+                  terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)));
+              });
               return { results: rows.slice(0, values.at(-1)) };
             }
           };
@@ -266,9 +277,11 @@ test("invalid and repeated review transitions fail closed", async () => {
   assert.equal(db.records.get("one").rag_enabled, 0);
 });
 
-test("RAG retrieval returns only approved records with rag_enabled=1", async () => {
+test("RAG retrieval excludes expired and malformed review dates but permits no-expiry records", async () => {
   const db = makeDb([
-    sample("eligible", { approval_status: "approved", rag_enabled: 1 }),
+    sample("eligible", { approval_status: "approved", rag_enabled: 1, review_due_at: "" }),
+    sample("expired", { approval_status: "approved", rag_enabled: 1, review_due_at: "2000-01-01T00:00:00Z" }),
+    sample("malformed", { approval_status: "approved", rag_enabled: 1, review_due_at: "not-a-date" }),
     sample("approved-off", { approval_status: "approved", rag_enabled: 0 }),
     sample("pending-on", { approval_status: "needs_review", rag_enabled: 1 }),
     sample("rejected-on", { approval_status: "rejected", rag_enabled: 1 })
@@ -278,17 +291,16 @@ test("RAG retrieval returns only approved records with rag_enabled=1", async () 
   assert.deepEqual(result.data.records.map(row => row.id), ["eligible"]);
 });
 
-test("upserting an existing approved record resets RAG eligibility but preserves prior review audit", async () => {
-  const db = makeDb([sample("existing", { created_by: ADMIN_ID, approval_status: "approved", rag_enabled: 1, approved_by: REVIEWER_ID, approved_at: "2026-12-03", review_action: "approve", reviewed_by: REVIEWER_ID })]);
+test("upserting an existing approved record increments version and invalidates prior approval audit", async () => {
+  const db = makeDb([sample("existing", { created_by: ADMIN_ID, version: 4, last_transition_id: "old-transition", approval_status: "approved", rag_enabled: 1, reviewer: REVIEWER_ID, approved_by: REVIEWER_ID, approved_at: "2026-12-03", review_action: "approve", reviewed_by: REVIEWER_ID, reviewed_at: "2026-12-03", review_reason: "SOURCE_VERIFIED" })]);
   const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("existing", { body: "Updated content" }) }, ADMIN_TOKEN);
   assert.equal(result.response.status, 200);
   const row = db.records.get("existing");
+  assert.equal(row.version, 5);
+  assert.equal(row.last_transition_id, null);
   assert.equal(row.approval_status, "needs_review");
   assert.equal(row.rag_enabled, 0);
-  assert.equal(row.approved_by, REVIEWER_ID);
-  assert.equal(row.approved_at, "2026-12-03");
-  assert.equal(row.review_action, "approve");
-  assert.equal(row.reviewed_by, REVIEWER_ID);
+  for (const field of ["reviewer","approved_by","approved_at","review_action","reviewed_by","reviewed_at","review_reason"]) assert.equal(row[field] ?? "", "");
   assert.equal(row.created_by, ADMIN_ID);
 });
 
