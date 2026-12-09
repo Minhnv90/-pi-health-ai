@@ -1,4 +1,4 @@
-name = "pi-health-ai"
+name = "pi-health-si"
 main = "worker.js"
 compatibility_date = "2026-11-21"
 
@@ -10,3 +10,12 @@ AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
 [ai]
 binding = "AI"
+
+# Per-IP limit for AI calls so a traffic spike cannot run up Workers AI costs.
+[[ratelimits]]
+name = "AI_RATE_LIMITER"
+namespace_id = "2001"
+
+  [ratelimits.simple]
+  limit = 8
+  period = 60

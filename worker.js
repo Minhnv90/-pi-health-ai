@@ -129,6 +129,11 @@ export default {
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
     }
+    if (env.AI_RATE_LIMITER && typeof env.AI_RATE_LIMITER.limit === "function") {
+      const clientKey = request.headers.get("CF-Connecting-IP") || "unknown";
+      const { success } = await env.AI_RATE_LIMITER.limit({ key: clientKey });
+      if (!success) return Response.json({ error: "Bạn gửi quá nhiều câu hỏi. Vui lòng thử lại sau một phút." }, { status: 429, headers: { ...headers, "Retry-After": "60" } });
+    }
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
