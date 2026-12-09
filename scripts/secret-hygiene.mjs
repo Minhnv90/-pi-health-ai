@@ -18,7 +18,7 @@ export function findSecretFindings(source, file = '<input>') {
   for (const [kind, pattern] of checks) {
     if (pattern.test(source)) findings.push({ file, kind });
   }
-  const assignment = /\b(?:API[_-]?KEY|ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|PASSWORD|PASSWD|PRIVATE[_-]?KEY|MCP_READ_TOKEN|KNOWLEDGE_ADMIN_TOKEN)\b\s*[:=]\s*(['"])([^'"\n]{12,})\1/gi;
+  const assignment = /\b(?:API[_-]?(?:KEY|TOKEN)|ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|PASSWORD|PASSWD|PRIVATE[_-]?KEY|MCP_READ_TOKEN|KNOWLEDGE_ADMIN_TOKEN)\b\s*[:=]\s*(['"])([^'"\n]{12,})\1/gi;
   for (const match of source.matchAll(assignment)) {
     const value = match[2];
     if (!PLACEHOLDER.test(value) && !/^(?:process\.env|env\.|context\.)/i.test(value)) {
