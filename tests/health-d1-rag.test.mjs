@@ -280,6 +280,7 @@ test("invalid and repeated review transitions fail closed", async () => {
 test("RAG retrieval excludes expired and malformed review dates but permits no-expiry records", async () => {
   const db = makeDb([
     sample("eligible", { approval_status: "approved", rag_enabled: 1, review_due_at: "" }),
+    sample("eligible-null-due", { approval_status: "approved", rag_enabled: 1, review_due_at: null }),
     sample("expired", { approval_status: "approved", rag_enabled: 1, review_due_at: "2000-01-01T00:00:00Z" }),
     sample("malformed", { approval_status: "approved", rag_enabled: 1, review_due_at: "not-a-date" }),
     sample("approved-off", { approval_status: "approved", rag_enabled: 0 }),
@@ -288,7 +289,7 @@ test("RAG retrieval excludes expired and malformed review dates but permits no-e
   ]);
   const result = await call(db, "/api/knowledge/search", { query: "fever" });
   assert.equal(result.response.status, 200);
-  assert.deepEqual(result.data.records.map(row => row.id), ["eligible"]);
+  assert.deepEqual(result.data.records.map(row => row.id).sort(), ["eligible", "eligible-null-due"]);
 });
 
 test("upserting an existing approved record increments version and invalidates prior approval audit", async () => {
