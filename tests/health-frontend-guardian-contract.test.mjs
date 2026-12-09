@@ -33,3 +33,11 @@ test("HEALTH frontend rejects a blank subject age instead of coercing it to zero
   assert.match(html, /subjectAgeRaw=\$\("healthSubjectAge"\)\.value\.trim\(\)/);
   assert.match(html, /subjectAgeRaw===""\?NaN:Number\(subjectAgeRaw\)/);
 });
+
+test("AI Teacher frontend uses a separate learning_support consent and authenticated API", () => {
+  assert.match(html, /id="ai-teacher"/);
+  assert.match(html, /consent_scope:\s*\["learning_support"\]/);
+  assert.match(html, /\/api\/teacher-assist/);
+  assert.match(html, /revokeTeacherConsent/);
+  assert.match(html, /activeTeacherConsentSubjectId/);
+});
