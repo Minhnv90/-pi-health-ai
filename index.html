@@ -54,6 +54,20 @@
 <pre id="teacherAnswer" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <p class="muted compact-privacy">Không gửi họ tên, CCCD, địa chỉ hoặc thông tin nhận dạng trẻ. Consent học tập tách biệt với consent sức khỏe và có thể thu hồi.</p>
 </section>
+<section class="card compact-primary" id="guardian-memory" aria-labelledby="memoryTitle">
+<h2 id="memoryTitle">Memory — ghi nhớ tùy chọn</h2>
+<p class="muted">Chỉ lưu sở thích học tập và hiển thị không nhạy cảm; không lưu triệu chứng, bệnh án, kết quả xét nghiệm hoặc thông tin nhận dạng. Quyền memory_preferences tách biệt và có thể thu hồi.</p>
+<div class="grid">
+<div class="field"><label for="memoryLanguage">Ngôn ngữ ưu tiên</label><select id="memoryLanguage"><option value="vi">Tiếng Việt</option><option value="en">English</option><option value="zh">中文</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="ar">العربية</option></select></div>
+<div class="field"><label for="memoryStyle">Cách học / giải thích</label><select id="memoryStyle"><option value="step_by_step">Từng bước</option><option value="examples">Nhiều ví dụ</option><option value="practice">Bài tập thực hành</option><option value="concise">Ngắn gọn</option></select></div>
+<div class="field"><label for="memoryFont">Cỡ chữ</label><select id="memoryFont"><option value="normal">Bình thường</option><option value="large">Lớn</option></select></div>
+<div class="field"><label for="memoryContrast">Độ tương phản</label><select id="memoryContrast"><option value="normal">Bình thường</option><option value="high">Cao</option></select></div>
+</div>
+<label class="compact-consent"><input id="memoryConsent" type="checkbox"> Tôi là người giám hộ hợp pháp, đồng ý cấp quyền memory_preferences cho hồ sơ trẻ và lưu các sở thích đã chọn trong tối đa 30 ngày.</label>
+<div class="actions"><button type="button" id="saveMemory">Lưu sở thích</button><button type="button" class="secondary" id="readMemory">Tải sở thích đã lưu</button><button type="button" class="secondary" id="deleteMemory">Xóa Memory</button><button type="button" class="secondary" id="revokeMemoryConsent" hidden>Thu hồi quyền Memory</button></div>
+<p class="status" id="memoryStatus" role="status" aria-live="polite"></p>
+<p class="muted compact-privacy">Memory được ràng buộc theo consent và hồ sơ trẻ. Khi thu hồi, API từ chối truy cập và cố gắng xóa KV ngay; dữ liệu chỉ gồm lựa chọn trong danh sách cho phép.</p>
+</section>
 <details class="card compact-fold" id="checklist-di-kham"><summary>Checklist đi khám</summary>
 <p class="muted">Ví dụ giả định, dùng để chia sẻ. Không lấy nội dung từ nhật ký hay cuộc hỏi AI.</p>
 <ol><li>Ghi vấn đề chính, bắt đầu khi nào và thay đổi ra sao.</li><li>Chọn 2–3 câu hỏi quan trọng nhất cho bác sĩ.</li><li>Trước khi về, nhắc lại bước tiếp theo bằng lời của mình.</li></ol>
@@ -274,5 +288,64 @@ $("revokeTeacherConsent").addEventListener("click",async()=>{
     activeTeacherConsentId=null;activeTeacherConsentSubjectId=null;activeTeacherConsentSubjectAge=null;$("revokeTeacherConsent").hidden=true;$("teacherStatus").textContent="Đã thu hồi quyền learning_support.";
   }catch(error){$("teacherStatus").textContent="Chưa thu hồi được: "+error.message}
   finally{$("revokeTeacherConsent").disabled=false}
+});
+let activeMemoryConsentId=null;
+let activeMemoryConsentSubjectId=null;
+let activeMemoryConsentSubjectAge=null;
+const memoryEndpoint="https://pi-health-ai-staging.nguyenminh2290.workers.dev";
+async function ensureMemoryConsent(){
+  const subjectId=$("healthSubjectId").value.trim();
+  const ageRaw=$("healthSubjectAge").value.trim();
+  const age=ageRaw===""?NaN:Number(ageRaw);
+  if(!$("memoryConsent").checked)throw new Error("Cần sự đồng ý riêng cho memory_preferences.");
+  if(!subjectId||subjectId.length>128||!Number.isSafeInteger(age)||age<0||age>17)throw new Error("Cần mã hồ sơ nội bộ và tuổi từ 0 đến 17.");
+  if(activeMemoryConsentId&&(subjectId!==activeMemoryConsentSubjectId||age!==activeMemoryConsentSubjectAge))throw new Error("Thu hồi consent Memory trước khi đổi hồ sơ hoặc tuổi.");
+  if(!activeMemoryConsentId){
+    const session=guardianSession();
+    activeMemoryConsentId=crypto.randomUUID();
+    const response=await fetch(memoryEndpoint+"/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"grant",consent_id:activeMemoryConsentId,subject_id:subjectId,subject_age:age,consent_scope:["memory_preferences"],guardian_id:session.guardian_id})});
+    const data=await response.json();if(!response.ok){activeMemoryConsentId=null;throw new Error(data.error||"Không cấp được consent Memory.");}
+    activeMemoryConsentSubjectId=subjectId;activeMemoryConsentSubjectAge=age;$("revokeMemoryConsent").hidden=false;
+  }
+  return guardianSession();
+}
+async function memoryAction(action,preferences){
+  const session=await ensureMemoryConsent();
+  const response=await fetch(memoryEndpoint+"/api/guardian-memory",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action,consent_id:activeMemoryConsentId,...(preferences?{preferences}:{})})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"Memory API error.");
+  return data;
+}
+$("saveMemory").addEventListener("click",async()=>{
+  $("saveMemory").disabled=true;
+  try{
+    const preferences={language:$("memoryLanguage").value,learning_style:$("memoryStyle").value,font_size:$("memoryFont").value,contrast:$("memoryContrast").value};
+    await memoryAction("save",preferences);$("memoryStatus").textContent="Đã lưu sở thích trong tối đa 30 ngày.";
+  }catch(error){$("memoryStatus").textContent="Chưa lưu được: "+error.message}
+  finally{$("memoryConsent").checked=false;$("saveMemory").disabled=false}
+});
+$("readMemory").addEventListener("click",async()=>{
+  $("readMemory").disabled=true;
+  try{
+    const data=await memoryAction("read");
+    if(!data.preferences){$("memoryStatus").textContent="Chưa có Memory được lưu.";return}
+    $("memoryLanguage").value=data.preferences.language;$("memoryStyle").value=data.preferences.learning_style;$("memoryFont").value=data.preferences.font_size;$("memoryContrast").value=data.preferences.contrast;$("memoryStatus").textContent="Đã tải sở thích Memory.";
+  }catch(error){$("memoryStatus").textContent="Chưa tải được: "+error.message}
+  finally{$("memoryConsent").checked=false;$("readMemory").disabled=false}
+});
+$("deleteMemory").addEventListener("click",async()=>{
+  if(!activeMemoryConsentId){$("memoryStatus").textContent="Chưa có consent Memory đang hoạt động.";return}
+  try{await memoryAction("delete");$("memoryStatus").textContent="Đã xóa Memory."; }
+  catch(error){$("memoryStatus").textContent="Chưa xóa được: "+error.message}
+});
+$("revokeMemoryConsent").addEventListener("click",async()=>{
+  if(!activeMemoryConsentId)return;
+  $("revokeMemoryConsent").disabled=true;
+  try{
+    const session=guardianSession();
+    const response=await fetch(memoryEndpoint+"/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"revoke",consent_id:activeMemoryConsentId})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"Không thu hồi được consent Memory.");
+    activeMemoryConsentId=null;activeMemoryConsentSubjectId=null;activeMemoryConsentSubjectAge=null;$("revokeMemoryConsent").hidden=true;$("memoryStatus").textContent="Đã thu hồi consent Memory.";
+  }catch(error){$("memoryStatus").textContent="Chưa thu hồi được: "+error.message}
+  finally{$("revokeMemoryConsent").disabled=false}
 });
 </script></body></html>
