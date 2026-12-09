@@ -133,6 +133,34 @@ test("review transition writes version 2 and exactly one immutable audit event",
   } finally { db.close(); }
 });
 
+test("editing an approved record increments version, clears approval, and retains immutable history", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "edit-after-approval");
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "edit-after-approval", action: "approve", rag_enabled: true,
+      expected_version: 1, transition_id: "edit_approve_001", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approved.response.status, 200);
+
+    const edited = await call(db, "/api/admin/knowledge/upsert", {
+      record: sample("edit-after-approval", { body: "Updated synthetic educational text." })
+    }, ADMIN_TOKEN);
+    assert.equal(edited.response.status, 200);
+
+    const row = db.prepare("SELECT approval_status, rag_enabled, version, last_transition_id, reviewer, approved_by, approved_at, review_action, reviewed_by, reviewed_at, review_reason FROM health_knowledge WHERE id=?").get("edit-after-approval");
+    assert.deepEqual({ ...row }, {
+      approval_status: "needs_review", rag_enabled: 0, version: 3, last_transition_id: null,
+      reviewer: "", approved_by: null, approved_at: null, review_action: null,
+      reviewed_by: null, reviewed_at: null, review_reason: null
+    });
+    const events = db.prepare("SELECT record_version, transition_id, action FROM health_knowledge_review_events WHERE knowledge_id=?").all("edit-after-approval");
+    assert.deepEqual(events.map(event => ({ ...event })), [
+      { record_version: 2, transition_id: "edit_approve_001", action: "approve" }
+    ]);
+  } finally { db.close(); }
+});
+
 test("invalid reason code, version and transition syntax fail before a write", async () => {
   const db = makeDb();
   try {
