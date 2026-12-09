@@ -1,6 +1,7 @@
 # HEALTH SI — Autonomous QA & Security Handoff
 
 - Audit date: 2026-12-09 (Asia/Ho_Chi_Minh)
+- Latest QA branch head after security matrix: `aefd764cf59f19811e6455731ab5915e17eb2c8a`
 - QA branch: `chore/auto-qa-hardening-2026-12-09`
 - Draft PR: https://github.com/Minhnv90/-pi-health-ai/pull/35
 - Latest QA branch code/workflow commit: `d5a3e8c51abebae51724607a3cdaea0300501432`
@@ -75,3 +76,12 @@ Status vocabulary: PASS = directly evidenced by the cited automated test only; N
 | Merge / production deploy approval | BLOCKED | Explicit owner decision after all required gates pass |
 
 Do not enter real health data, child data or family data into staging until consent, identity and access controls are directly accepted. No secrets or token values were inspected or changed by this QA cycle.
+
+
+## Independent review handoff
+
+- Review target: this QA branch diff against PR base `fix/health-guardian-input-validation-20261209`; inspect PR #35 and commit history, do not merge.
+- Security reviewer (Claude): independently challenge Guardian Consent validation order, verifier trust boundary, child/family authorization, consent revocation/resubmission, stale approval invalidation, append-only audit atomicity, and secret scanner false negatives/positives. Request exact file/line evidence and missing tests.
+- Red-team reviewer (Grok): attempt cross-family/child IDOR, forged/expired verifier response, empty/fractional/negative age and malformed scopes, replay/revocation races, RAG prompt injection, session/logout abuse, export/delete bypass and data leakage through logs.
+- Evidence to inspect: regression run `48202901968` (60/60 + D1 Local 0001–0007); secret-hygiene run `48236192906`; push run `48236513674`; PR run `48236520616`. Latest source/runtime evidence SHA is separately identified above; report-only changes do not imply those tests exercised the new report text.
+- External review has NOT been performed by this assistant. No Claude/Grok execution or approval is claimed.
