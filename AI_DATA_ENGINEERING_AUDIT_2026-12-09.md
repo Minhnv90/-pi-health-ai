@@ -73,3 +73,13 @@ Python is appropriate for offline data validation, source ingestion, quality sco
 ## 8. Acceptance boundary
 
 CI PASS proves only the checks executed by that workflow. It does not prove Guardian Identity, Cloudflare Access, D1/KV, Cron, AI inference or authenticated end-to-end behavior on live staging. No production merge/deploy, remote D1 mutation or secret change is authorized by this report.
+
+## 9. Follow-up implementation on draft PR #37
+
+The source backlog above is the audit snapshot at its original commit. The following source-level work is now proposed on draft PR #37, built on PR #36:
+
+- **AI Teacher:** `modules/teacher.mjs` is now wired to `POST /api/teacher-assist`; grade 1–12, subject and question length are validated. The route requires active subject-bound `learning_support` consent and re-verifies the guardian identity before inference. The UI has a separate consent grant/revoke flow.
+- **Guardian preference Memory:** `POST /api/guardian-memory` supports read/save/delete only for an allowlist of non-sensitive preferences (language, learning style, font size and contrast). It requires a separate `memory_preferences` consent, active guardian identity, subject-bound scope, KV TTL of 30 days and a hashed subject key. Revocation attempts immediate KV deletion; revoked consent blocks access even if KV cleanup fails.
+- The new tests include fail-closed consent/scope/identity checks, invalid preference rejection, revoke cleanup and 100-repeat API calls. Inline browser script syntax is added to CI.
+
+**Acceptance boundary:** these are source changes in a draft PR, not live Staging acceptance. The Guardian Identity service binding, Workers AI/KV/D1 bindings and authenticated runtime must be validated by the owner on Staging. No Production deployment, merge, secret or remote D1 change is included.
