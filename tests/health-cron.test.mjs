@@ -12,6 +12,8 @@ test('HEALTH SI scheduled review is read-only and bounded to approved HTTPS know
   assert.ok(sql.includes("approval_status = 'approved'"));
   assert.ok(sql.includes("source_url LIKE 'https://%'"));
   assert.ok(sql.includes("trim(body) <> ''"));
+  assert.ok(sql.includes("datetime(review_due_at) IS NULL"));
+  assert.ok(sql.includes("datetime(review_due_at) <= CURRENT_TIMESTAMP"));
   assert.ok(sql.includes('LIMIT 20'));
   assert.equal(/INSERT|UPDATE|DELETE|REPLACE/i.test(sql), false);
 });
