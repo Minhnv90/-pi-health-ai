@@ -40,6 +40,34 @@
 <div id="healthSourceManual" hidden><label for="healthSourceText">Nguồn công khai để sao chép thủ công</label><textarea id="healthSourceText" readonly rows="6"></textarea></div>
 </details></section>
 </section>
+<section class="card compact-primary" id="ai-teacher" aria-labelledby="teacherTitle">
+<h2 id="teacherTitle">AI Teacher — học tập lớp 1–12</h2>
+<p class="muted">Giải thích từng bước, gợi mở và bài tập tự luyện. Không làm thay bài kiểm tra. Dùng mã hồ sơ trẻ đã nhập ở phần Hỏi Health SI; chỉ gửi câu hỏi học tập.</p>
+<div class="grid">
+<div class="field"><label for="teacherGrade">Lớp</label><select id="teacherGrade"><option value="">Chọn lớp</option><option value="1">Lớp 1</option><option value="2">Lớp 2</option><option value="3">Lớp 3</option><option value="4">Lớp 4</option><option value="5">Lớp 5</option><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option><option value="10">Lớp 10</option><option value="11">Lớp 11</option><option value="12">Lớp 12</option></select></div>
+<div class="field"><label for="teacherSubject">Môn học</label><select id="teacherSubject"><option>Toán</option><option>Tiếng Việt</option><option>Ngữ văn</option><option>Tiếng Anh</option><option>Khoa học</option><option>Tự nhiên và Xã hội</option><option>Lịch sử</option><option>Địa lí</option><option>Vật lí</option><option>Hóa học</option><option>Sinh học</option><option>Tin học</option><option>Công nghệ</option><option>Giáo dục công dân</option><option>Giáo dục kinh tế và pháp luật</option><option>Âm nhạc</option><option>Mĩ thuật</option><option>Giáo dục thể chất</option><option>Hoạt động trải nghiệm</option><option>STEM</option><option>Kỹ năng sống</option></select></div>
+</div>
+<div class="field"><label for="teacherQuestion">Câu hỏi học tập</label><textarea id="teacherQuestion" rows="3" maxlength="2000" placeholder="Ví dụ: Giải thích phân số bằng một ví dụ dễ hiểu."></textarea></div>
+<label class="compact-consent"><input id="teacherConsent" type="checkbox"> Tôi là người giám hộ hợp pháp, đồng ý cấp riêng quyền learning_support cho hồ sơ trẻ này và gửi câu hỏi học tập.</label>
+<div class="actions"><button type="button" id="askTeacher">Học cùng AI Teacher</button><button type="button" class="secondary" id="revokeTeacherConsent" hidden>Thu hồi quyền học tập</button></div>
+<p class="status" id="teacherStatus" role="status" aria-live="polite"></p>
+<pre id="teacherAnswer" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<p class="muted compact-privacy">Không gửi họ tên, CCCD, địa chỉ hoặc thông tin nhận dạng trẻ. Consent học tập tách biệt với consent sức khỏe và có thể thu hồi.</p>
+</section>
+<section class="card compact-primary" id="guardian-memory" aria-labelledby="memoryTitle">
+<h2 id="memoryTitle">Memory — ghi nhớ tùy chọn</h2>
+<p class="muted">Chỉ lưu sở thích học tập và hiển thị không nhạy cảm; không lưu triệu chứng, bệnh án, kết quả xét nghiệm hoặc thông tin nhận dạng. Quyền memory_preferences tách biệt và có thể thu hồi.</p>
+<div class="grid">
+<div class="field"><label for="memoryLanguage">Ngôn ngữ ưu tiên</label><select id="memoryLanguage"><option value="vi">Tiếng Việt</option><option value="en">English</option><option value="zh">中文</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="ar">العربية</option></select></div>
+<div class="field"><label for="memoryStyle">Cách học / giải thích</label><select id="memoryStyle"><option value="step_by_step">Từng bước</option><option value="examples">Nhiều ví dụ</option><option value="practice">Bài tập thực hành</option><option value="concise">Ngắn gọn</option></select></div>
+<div class="field"><label for="memoryFont">Cỡ chữ</label><select id="memoryFont"><option value="normal">Bình thường</option><option value="large">Lớn</option></select></div>
+<div class="field"><label for="memoryContrast">Độ tương phản</label><select id="memoryContrast"><option value="normal">Bình thường</option><option value="high">Cao</option></select></div>
+</div>
+<label class="compact-consent"><input id="memoryConsent" type="checkbox"> Tôi là người giám hộ hợp pháp, đồng ý cấp quyền memory_preferences cho hồ sơ trẻ và lưu các sở thích đã chọn trong tối đa 30 ngày.</label>
+<div class="actions"><button type="button" id="saveMemory">Lưu sở thích</button><button type="button" class="secondary" id="readMemory">Tải sở thích đã lưu</button><button type="button" class="secondary" id="deleteMemory">Xóa Memory</button><button type="button" class="secondary" id="revokeMemoryConsent" hidden>Thu hồi quyền Memory</button></div>
+<p class="status" id="memoryStatus" role="status" aria-live="polite"></p>
+<p class="muted compact-privacy">Memory được ràng buộc theo consent và hồ sơ trẻ. Khi thu hồi, API từ chối truy cập và cố gắng xóa KV ngay; dữ liệu chỉ gồm lựa chọn trong danh sách cho phép.</p>
+</section>
 <details class="card compact-fold" id="checklist-di-kham"><summary>Checklist đi khám</summary>
 <p class="muted">Ví dụ giả định, dùng để chia sẻ. Không lấy nội dung từ nhật ký hay cuộc hỏi AI.</p>
 <ol><li>Ghi vấn đề chính, bắt đầu khi nào và thay đổi ra sao.</li><li>Chọn 2–3 câu hỏi quan trọng nhất cho bác sĩ.</li><li>Trước khi về, nhắc lại bước tiếp theo bằng lời của mình.</li></ol>
@@ -219,4 +247,105 @@ function openHealthDeepLink(){
   if(anchor?.scrollIntoView)anchor.scrollIntoView({block:"start"});
 }
 if(typeof window.addEventListener==="function"){window.addEventListener("hashchange",openHealthDeepLink);openHealthDeepLink();}
+let activeTeacherConsentId=null;
+let activeTeacherConsentSubjectId=null;
+let activeTeacherConsentSubjectAge=null;
+$("askTeacher").addEventListener("click",async()=>{
+  const grade=Number($("teacherGrade").value);
+  const subject=$("teacherSubject").value;
+  const question=$("teacherQuestion").value.trim();
+  const subjectId=$("healthSubjectId").value.trim();
+  const ageRaw=$("healthSubjectAge").value.trim();
+  const age=ageRaw===""?NaN:Number(ageRaw);
+  if(!question){$("teacherStatus").textContent="Hãy nhập câu hỏi học tập.";return}
+  if(!$("teacherConsent").checked){$("teacherStatus").textContent="Cần sự đồng ý riêng cho learning_support.";return}
+  if(!subjectId||subjectId.length>128||!Number.isSafeInteger(age)||age<0||age>17){$("teacherStatus").textContent="Cần mã hồ sơ nội bộ và tuổi từ 0 đến 17 ở phần Hỏi Health SI.";return}
+  if(activeTeacherConsentId&&(subjectId!==activeTeacherConsentSubjectId||age!==activeTeacherConsentSubjectAge)){ $("teacherStatus").textContent="Thu hồi quyền học tập trước khi đổi hồ sơ hoặc tuổi.";return}
+  $("askTeacher").disabled=true;$("teacherAnswer").hidden=false;$("teacherAnswer").textContent="Đang xác minh consent học tập...";
+  try{
+    const session=guardianSession();
+    if(!activeTeacherConsentId){
+      activeTeacherConsentId=crypto.randomUUID();
+      const grant=await fetch("https://pi-health-ai-staging.nguyenminh2290.workers.dev/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"grant",consent_id:activeTeacherConsentId,subject_id:subjectId,subject_age:age,consent_scope:["learning_support"],guardian_id:session.guardian_id})});
+      const data=await grant.json();
+      if(!grant.ok){activeTeacherConsentId=null;throw new Error(data.error||"Không cấp được consent học tập.")}
+      activeTeacherConsentSubjectId=subjectId;activeTeacherConsentSubjectAge=age;$("revokeTeacherConsent").hidden=false;
+    }
+    const response=await fetch("https://pi-health-ai-staging.nguyenminh2290.workers.dev/api/teacher-assist",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({consent_id:activeTeacherConsentId,grade,subject,question})});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"AI Teacher API error "+response.status);
+    $("teacherAnswer").textContent=data.answer;$("teacherStatus").textContent="Đã nhận bài giải gợi mở. Hãy tự thực hành.";
+  }catch(error){$("teacherAnswer").textContent="Chưa nhận được phản hồi.";$("teacherStatus").textContent="Chưa thể gửi: "+error.message}
+  finally{$("teacherConsent").checked=false;$("askTeacher").disabled=false}
+});
+$("revokeTeacherConsent").addEventListener("click",async()=>{
+  if(!activeTeacherConsentId)return;
+  $("revokeTeacherConsent").disabled=true;
+  try{
+    const session=guardianSession();
+    const response=await fetch("https://pi-health-ai-staging.nguyenminh2290.workers.dev/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"revoke",consent_id:activeTeacherConsentId})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"Không thu hồi được consent.");
+    activeTeacherConsentId=null;activeTeacherConsentSubjectId=null;activeTeacherConsentSubjectAge=null;$("revokeTeacherConsent").hidden=true;$("teacherStatus").textContent="Đã thu hồi quyền learning_support.";
+  }catch(error){$("teacherStatus").textContent="Chưa thu hồi được: "+error.message}
+  finally{$("revokeTeacherConsent").disabled=false}
+});
+let activeMemoryConsentId=null;
+let activeMemoryConsentSubjectId=null;
+let activeMemoryConsentSubjectAge=null;
+const memoryEndpoint="https://pi-health-ai-staging.nguyenminh2290.workers.dev";
+async function ensureMemoryConsent(){
+  const subjectId=$("healthSubjectId").value.trim();
+  const ageRaw=$("healthSubjectAge").value.trim();
+  const age=ageRaw===""?NaN:Number(ageRaw);
+  if(!$("memoryConsent").checked)throw new Error("Cần sự đồng ý riêng cho memory_preferences.");
+  if(!subjectId||subjectId.length>128||!Number.isSafeInteger(age)||age<0||age>17)throw new Error("Cần mã hồ sơ nội bộ và tuổi từ 0 đến 17.");
+  if(activeMemoryConsentId&&(subjectId!==activeMemoryConsentSubjectId||age!==activeMemoryConsentSubjectAge))throw new Error("Thu hồi consent Memory trước khi đổi hồ sơ hoặc tuổi.");
+  if(!activeMemoryConsentId){
+    const session=guardianSession();
+    activeMemoryConsentId=crypto.randomUUID();
+    const response=await fetch(memoryEndpoint+"/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"grant",consent_id:activeMemoryConsentId,subject_id:subjectId,subject_age:age,consent_scope:["memory_preferences"],guardian_id:session.guardian_id})});
+    const data=await response.json();if(!response.ok){activeMemoryConsentId=null;throw new Error(data.error||"Không cấp được consent Memory.");}
+    activeMemoryConsentSubjectId=subjectId;activeMemoryConsentSubjectAge=age;$("revokeMemoryConsent").hidden=false;
+  }
+  return guardianSession();
+}
+async function memoryAction(action,preferences){
+  const session=await ensureMemoryConsent();
+  const response=await fetch(memoryEndpoint+"/api/guardian-memory",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action,consent_id:activeMemoryConsentId,...(preferences?{preferences}:{})})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"Memory API error.");
+  return data;
+}
+$("saveMemory").addEventListener("click",async()=>{
+  $("saveMemory").disabled=true;
+  try{
+    const preferences={language:$("memoryLanguage").value,learning_style:$("memoryStyle").value,font_size:$("memoryFont").value,contrast:$("memoryContrast").value};
+    await memoryAction("save",preferences);$("memoryStatus").textContent="Đã lưu sở thích trong tối đa 30 ngày.";
+  }catch(error){$("memoryStatus").textContent="Chưa lưu được: "+error.message}
+  finally{$("memoryConsent").checked=false;$("saveMemory").disabled=false}
+});
+$("readMemory").addEventListener("click",async()=>{
+  $("readMemory").disabled=true;
+  try{
+    const data=await memoryAction("read");
+    if(!data.preferences){$("memoryStatus").textContent="Chưa có Memory được lưu.";return}
+    $("memoryLanguage").value=data.preferences.language;$("memoryStyle").value=data.preferences.learning_style;$("memoryFont").value=data.preferences.font_size;$("memoryContrast").value=data.preferences.contrast;$("memoryStatus").textContent="Đã tải sở thích Memory.";
+  }catch(error){$("memoryStatus").textContent="Chưa tải được: "+error.message}
+  finally{$("memoryConsent").checked=false;$("readMemory").disabled=false}
+});
+$("deleteMemory").addEventListener("click",async()=>{
+  if(!activeMemoryConsentId){$("memoryStatus").textContent="Chưa có consent Memory đang hoạt động.";return}
+  try{await memoryAction("delete");$("memoryStatus").textContent="Đã xóa Memory."; }
+  catch(error){$("memoryStatus").textContent="Chưa xóa được: "+error.message}
+});
+$("revokeMemoryConsent").addEventListener("click",async()=>{
+  if(!activeMemoryConsentId)return;
+  $("revokeMemoryConsent").disabled=true;
+  try{
+    const session=guardianSession();
+    const response=await fetch(memoryEndpoint+"/api/guardian/consent",{method:"POST",headers:{"Authorization":session.token,"Content-Type":"application/json"},body:JSON.stringify({action:"revoke",consent_id:activeMemoryConsentId})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"Không thu hồi được consent Memory.");
+    activeMemoryConsentId=null;activeMemoryConsentSubjectId=null;activeMemoryConsentSubjectAge=null;$("revokeMemoryConsent").hidden=true;$("memoryStatus").textContent="Đã thu hồi consent Memory.";
+  }catch(error){$("memoryStatus").textContent="Chưa thu hồi được: "+error.message}
+  finally{$("revokeMemoryConsent").disabled=false}
+});
 </script></body></html>

@@ -3,7 +3,7 @@ main = "worker.js"
 compatibility_date = "2026-11-21"
 
 [vars]
-ALLOWED_ORIGINS = "https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
+ALLOWED_ORIGINS = "https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com,https://health-si-frontend-staging.nguyenminh2290.workers.dev,https://healtheducations8222.pinet.com"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
 # Health data must remain isolated from PortWay SI.
@@ -23,3 +23,21 @@ database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"
 [[kv_namespaces]]
 binding = "MEMORY_KV"
 id = "629eb30b9af743fe9d433e348c42149b"
+
+# Cloudflare Workers Observability: staging diagnostics only.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1.0
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1.0
+persist = true
+
+[observability.issue_detection]
+enabled = false

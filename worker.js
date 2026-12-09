@@ -1,3 +1,4 @@
+import { teacherPrompt } from "./modules/teacher.mjs";
 // Examples illustrate boundaries; they do not replace clinician judgment.
 const RESPONSE_EXAMPLES = `
 Examples (fictional, do not quote them unless relevant):
@@ -96,6 +97,12 @@ async function searchKnowledge(env, question, limit = 5, consentId = "") {
   return result.results || [];
 }
 
+async function preferenceMemoryKey(subjectId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(subjectId)));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return "healthsi:preferences:v1:" + hex;
+}
+
 async function verifyGuardianIdentity(request, env, subjectId, subjectAge) {
   const verifier = env.GUARDIAN_IDENTITY_VERIFIER;
   const authorization = request.headers.get("Authorization") || "";
@@ -131,7 +138,7 @@ async function handleGuardianConsent(request, env, headers, url) {
     // Reject malformed or non-child consent requests before contacting the identity verifier.
     if (!subjectId || !Number.isSafeInteger(age) || age < 0 || age > 17 ||
         !Array.isArray(scopes) || !scopes.length ||
-        scopes.some(scope => !["health_assist", "knowledge_rag", "learning_support"].includes(scope))) {
+        scopes.some(scope => !["health_assist", "knowledge_rag", "learning_support", "memory_preferences"].includes(scope))) {
       return Response.json({ error: "subject_id, child subject_age, and a valid consent_scope are required." }, { status: 400, headers });
     }
     const identity = await verifyGuardianIdentity(request, env, subjectId, age);
@@ -207,6 +214,12 @@ async function handleGuardianConsent(request, env, headers, url) {
 
     try {
       await env.KNOWLEDGE_DB.batch([updateConsent, disableRag, insertEvent, guard]);
+      try {
+        const revokedScopes = JSON.parse(current.consent_scope);
+        if (Array.isArray(revokedScopes) && revokedScopes.includes("memory_preferences") && typeof env.MEMORY_KV?.delete === "function") {
+          await env.MEMORY_KV.delete(await preferenceMemoryKey(current.subject_id));
+        }
+      } catch { console.error("HEALTH SI preference memory cleanup deferred after consent revocation"); }
       return Response.json({
         consent_id: consentId,
         status: "revoked",
@@ -445,6 +458,87 @@ export default {
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
         return Response.json({ verified: true, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
       } catch { return Response.json({ error: "Could not reach Pi Platform API." }, { status: 502, headers }); }
+    }
+    if (url.pathname === "/api/guardian-memory" && request.method === "POST") {
+      let body;
+      try { body = await request.json(); } catch {
+        return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+      }
+      const action = safeText(body.action, 12);
+      const consentId = safeText(body.consent_id, 128);
+      if (!["read", "save", "delete"].includes(action) || !consentId || !/^[A-Za-z0-9_-]+$/.test(consentId)) {
+        return Response.json({ error: "A valid action and consent_id are required." }, { status: 400, headers });
+      }
+      if (!env.MEMORY_KV || typeof env.MEMORY_KV.get !== "function" || typeof env.MEMORY_KV.put !== "function" || typeof env.MEMORY_KV.delete !== "function") {
+        return Response.json({ error: "Memory service is not configured.", code: "MEMORY_CONFIG_MISSING" }, { status: 503, headers });
+      }
+      if (!env.KNOWLEDGE_DB) return Response.json({ error: "Consent database is not configured." }, { status: 503, headers });
+      const consent = await env.KNOWLEDGE_DB.prepare("SELECT guardian_id, subject_id, subject_age, status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(consentId).first();
+      if (!consent || consent.status !== "active") return Response.json({ error: "Active verified consent is required." }, { status: 403, headers });
+      let scopes;
+      try { scopes = JSON.parse(consent.consent_scope); } catch { scopes = []; }
+      if (!Array.isArray(scopes) || !scopes.includes("memory_preferences")) return Response.json({ error: "Consent scope does not permit preference memory." }, { status: 403, headers });
+      const identity = await verifyGuardianIdentity(request, env, consent.subject_id, consent.subject_age);
+      if (!identity || identity.guardian_id !== consent.guardian_id) return Response.json({ error: "Verified guardian identity is required." }, { status: 403, headers });
+      const key = await preferenceMemoryKey(consent.subject_id);
+      if (action === "read") {
+        try {
+          const stored = await env.MEMORY_KV.get(key, "json");
+          return Response.json({ preferences: stored?.preferences || null, expires_in_days: stored ? 30 : null }, { headers });
+        } catch { return Response.json({ error: "Memory read unavailable." }, { status: 503, headers }); }
+      }
+      if (action === "delete") {
+        try { await env.MEMORY_KV.delete(key); return Response.json({ deleted: true }, { headers }); }
+        catch { return Response.json({ error: "Memory delete unavailable." }, { status: 503, headers }); }
+      }
+      const preferences = body.preferences;
+      const allowedLanguages = ["vi", "en", "zh", "ja", "ko", "ar"];
+      const allowedLearningStyles = ["step_by_step", "examples", "practice", "concise"];
+      const allowedFontSizes = ["normal", "large"];
+      const allowedContrast = ["normal", "high"];
+      if (!preferences || typeof preferences !== "object" || Array.isArray(preferences) ||
+          !allowedLanguages.includes(preferences.language) ||
+          !allowedLearningStyles.includes(preferences.learning_style) ||
+          !allowedFontSizes.includes(preferences.font_size) ||
+          !allowedContrast.includes(preferences.contrast) ||
+          Object.keys(preferences).some(name => !["language", "learning_style", "font_size", "contrast"].includes(name))) {
+        return Response.json({ error: "Only the approved non-sensitive preference fields are accepted." }, { status: 400, headers });
+      }
+      try {
+        await env.MEMORY_KV.put(key, JSON.stringify({ preferences, updated_at: new Date().toISOString() }), { expirationTtl: 2592000 });
+        return Response.json({ saved: true, preferences, expires_in_days: 30 }, { headers });
+      } catch { return Response.json({ error: "Memory save unavailable." }, { status: 503, headers }); }
+    }
+    if (url.pathname === "/api/teacher-assist" && request.method === "POST") {
+      let body;
+      try { body = await request.json(); } catch {
+        return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+      }
+      const consentId = safeText(body.consent_id, 128);
+      if (!consentId) return Response.json({ error: "A verified learning consent_id is required." }, { status: 400, headers });
+      if (!env.KNOWLEDGE_DB) return Response.json({ error: "Consent database is not configured." }, { status: 503, headers });
+      const consent = await env.KNOWLEDGE_DB.prepare("SELECT guardian_id, subject_id, subject_age, status, consent_scope FROM health_guardian_consents WHERE consent_id = ?").bind(consentId).first();
+      if (!consent || consent.status !== "active") return Response.json({ error: "Active verified consent is required." }, { status: 403, headers });
+      let consentScopes;
+      try { consentScopes = JSON.parse(consent.consent_scope); } catch { consentScopes = []; }
+      if (!Array.isArray(consentScopes) || !consentScopes.includes("learning_support")) return Response.json({ error: "Consent scope does not permit learning support." }, { status: 403, headers });
+      const identity = await verifyGuardianIdentity(request, env, consent.subject_id, consent.subject_age);
+      if (!identity || identity.guardian_id !== consent.guardian_id) return Response.json({ error: "Verified guardian identity is required." }, { status: 403, headers });
+      let messages;
+      try { messages = teacherPrompt({ grade: body.grade, subject: body.subject, question: body.question }); }
+      catch (error) { return Response.json({ error: error.message || "Invalid learning request." }, { status: 400, headers }); }
+      if (typeof env.AI?.run !== "function" || !env.AI_MODEL) return Response.json({ error: "AI service is not configured.", code: "AI_CONFIG_MISSING" }, { status: 503, headers });
+      try {
+        const result = await env.AI.run(env.AI_MODEL, {
+          temperature: 0.2, max_completion_tokens: 700,
+          chat_template_kwargs: { enable_thinking: false }, store: false, messages
+        });
+        const answer = result?.choices?.[0]?.message?.content ?? result?.response;
+        if (typeof answer !== "string" || !answer.trim()) return Response.json({ error: "Empty AI response." }, { status: 502, headers });
+        return Response.json({ answer: answer.trim(), grade: body.grade, subject: body.subject, disclaimer: "Nội dung học tập tham khảo; người học cần tự suy nghĩ và thực hành." }, { headers });
+      } catch {
+        return Response.json({ error: "Could not reach AI provider." }, { status: 502, headers });
+      }
     }
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });

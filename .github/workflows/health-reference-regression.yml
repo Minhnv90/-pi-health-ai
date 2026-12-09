@@ -61,10 +61,60 @@ jobs:
             echo "===== D1 LOCAL MIGRATION: $migration =====" | tee -a artifacts/health-d1-local.log
             npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --file "$migration" 2>&1 | tee -a artifacts/health-d1-local.log
           done
-          echo "===== D1 LOCAL SCHEMA ASSERTIONS =====" | tee -a artifacts/health-d1-local.log
-          npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('health_guardian_consents','health_guardian_consent_events','health_knowledge'); SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'health_guardian_consent_events_no_%' ORDER BY name;" 2>&1 | tee -a artifacts/health-d1-local.log
+      - name: Assert Wrangler D1 Local schema and integrity with read-only SQLite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' 2>&1 | tee -a artifacts/health-d1-local.log
+          from pathlib import Path
+          import sqlite3
+          root = Path(".wrangler/state/v3/d1")
+          required_tables = {"health_knowledge", "health_knowledge_review_events", "health_guardian_consents", "health_guardian_consent_events"}
+          required_triggers = {"health_review_events_no_update", "health_review_events_no_delete", "health_guardian_consent_events_no_update", "health_guardian_consent_events_no_delete"}
+          candidates = []
+          for path in root.rglob("*"):
+              if not path.is_file():
+                  continue
+              try:
+                  db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                  tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                  if required_tables.issubset(tables):
+                      candidates.append((path, db))
+                  else:
+                      db.close()
+              except (sqlite3.Error, OSError):
+                  continue
+          if len(candidates) != 1:
+              raise SystemExit(f"FAIL: expected exactly one Wrangler D1 Local database with guardian-consent schema; found {len(candidates)}")
+          path, db = candidates[0]
+          triggers = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+          missing = required_triggers - triggers
+          if missing:
+              raise SystemExit(f"FAIL: missing append-only audit triggers: {sorted(missing)}")
+          fk = db.execute("PRAGMA foreign_key_check").fetchall()
+          if fk:
+              raise SystemExit(f"FAIL: foreign key violations: {fk!r}")
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"FAIL: SQLite integrity_check: {integrity}")
+          print(f"PASS: {path}; guardian-consent and review schema; append-only audit triggers; foreign keys; integrity_check")
+          db.close()
+          PY
       - name: Run complete existing regression plus guardian consent tests
-        run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs tests/health-frontend-guardian-contract.test.mjs
+        run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs tests/health-frontend-guardian-contract.test.mjs tests/health-teacher-api.test.mjs tests/health-inline-script-syntax.test.mjs
+      - name: Repeat complete HEALTH SI regression 100 times
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > artifacts/health-regression-repeat.log
+          for iteration in $(seq 1 100); do
+            if ! node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs tests/health-frontend-guardian-contract.test.mjs tests/health-teacher-api.test.mjs tests/health-inline-script-syntax.test.mjs >> artifacts/health-regression-repeat.log 2>&1; then
+              cat artifacts/health-regression-repeat.log
+              echo "FAIL at repeat $iteration/100"
+              exit 1
+            fi
+            echo "PASS $iteration/100"
+          done
       - name: Upload D1 Local migration log
         if: always()
         uses: actions/upload-artifact@v4
