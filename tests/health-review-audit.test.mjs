@@ -133,6 +133,22 @@ test("review transition writes version 2 and exactly one immutable audit event",
   } finally { db.close(); }
 });
 
+test("SQLite RAG search excludes expired and malformed dates while allowing blank and future review dates", async () => {
+  const db = makeDb();
+  try {
+    const insert = db.prepare("INSERT INTO health_knowledge (id,title,body,approval_status,rag_enabled,review_due_at) VALUES (?, ?, ?, 'approved', 1, ?)");
+    insert.run("rag-no-expiry", "Fever no expiry", "Fever education", "");
+    insert.run("rag-future", "Fever future", "Fever education", "2099-01-01T00:00:00Z");
+    insert.run("rag-expired", "Fever expired", "Fever education", "2000-01-01T00:00:00Z");
+    insert.run("rag-malformed", "Fever malformed", "Fever education", "not-a-date");
+
+    const result = await call(db, "/api/knowledge/search", { query: "fever" });
+    assert.equal(result.response.status, 200);
+    const ids = result.data.records.map(row => row.id).sort();
+    assert.deepEqual(ids, ["rag-future", "rag-no-expiry"]);
+  } finally { db.close(); }
+});
+
 test("editing an approved record increments version, clears approval, and retains immutable history", async () => {
   const db = makeDb();
   try {
