@@ -270,7 +270,7 @@ test("real SQLite rejects unauthorized review, legacy submitter-less rows, and r
   }
 });
 
-test("real SQLite resubmission resets RAG eligibility and retains prior review audit metadata", async () => {
+test("real SQLite resubmission increments version, clears stale approval, and retains immutable event history", async () => {
   const db = new DatabaseSync(":memory:");
   try {
     applyMigrations(db);
@@ -281,6 +281,7 @@ test("real SQLite resubmission resets RAG eligibility and retains prior review a
     }, REVIEWER_TOKEN);
     assert.equal(approved.response.status, 200);
     const before = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("audit-retain");
+    assert.equal(before.version, 2);
 
     const resubmitted = await call(db, "/api/admin/knowledge/upsert", {
       record: sample("audit-retain", { body: "Updated educational content requiring review." })
@@ -289,13 +290,16 @@ test("real SQLite resubmission resets RAG eligibility and retains prior review a
     const after = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("audit-retain");
     assert.equal(after.approval_status, "needs_review");
     assert.equal(after.rag_enabled, 0);
+    assert.equal(after.version, 3);
+    assert.equal(after.last_transition_id, null);
     assert.equal(after.created_by, ADMIN_ID);
-    assert.equal(after.approved_by, before.approved_by);
-    assert.equal(after.approved_at, before.approved_at);
-    assert.equal(after.review_action, "approve");
-    assert.equal(after.reviewed_by, REVIEWER_ID);
-    assert.equal(after.reviewed_at, before.reviewed_at);
-    assert.equal(after.review_reason, "SOURCE_VERIFIED");
+    assert.equal(after.reviewer, "");
+    for (const field of ["approved_by", "approved_at", "review_action", "reviewed_by", "reviewed_at", "review_reason"]) {
+      assert.equal(after[field], null);
+    }
+    const events = db.prepare("SELECT record_version, transition_id, action FROM health_knowledge_review_events WHERE knowledge_id=?").all("audit-retain");
+    assert.equal(events.length, 1);
+    assert.deepEqual({ ...events[0] }, { record_version: 2, transition_id: before.last_transition_id, action: "approve" });
 
     const hidden = await call(db, "/api/knowledge/search", { query: "SQLite" });
     assert.equal(hidden.data.count, 0);
