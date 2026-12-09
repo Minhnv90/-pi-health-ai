@@ -3,7 +3,7 @@
 - Audit date: 2026-12-09 (Asia/Ho_Chi_Minh)
 - QA branch: `chore/auto-qa-hardening-2026-12-09`
 - Draft PR: https://github.com/Minhnv90/-pi-health-ai/pull/35
-- Latest QA branch commit before this report: `4e0c7207cc0c3efbf37f037d0dc1f8898a93dafd`
+- Latest QA branch code/workflow commit: `d5a3e8c51abebae51724607a3cdaea0300501432`
 - Latest Guardian Consent application source with full regression evidence: `a45ece67fba3f8455ee43c6839b8aefad8209540`
 - Main/production untouched. No remote D1/KV write or migration, no staging/production deploy, no secrets/token edits, no Pi transaction.
 
@@ -15,7 +15,8 @@
 | Guardian Consent + reference regression | 60 PASS / 0 FAIL / 0 skipped | run `48202901968`, job `147959474546` |
 | Secret hygiene unit tests | 3/3 PASS | run `48236192906` |
 | Tracked-file secret hygiene scan | PASS | run `48236192906` |
-| Latest QA branch workflow | SUCCESS | run `48236192906` |
+| Latest QA branch workflow (push) | SUCCESS | run `48236192906` (secret scan + 3 tests) and `48236513674` (updated PR trigger) |
+| Latest QA branch workflow (pull request) | SUCCESS | run `48236520616` |
 
 The secret-hygiene check is a conservative high-confidence pattern scan of tracked working-tree files. It checks private-key headers, common GitHub/AWS/Slack token formats, JWT-shaped literals, URL credentials and literal credential assignments. Synthetic test fixtures are explicitly marked. This is not a provider-grade secret scanner, does not inspect Git history, GitHub Actions secret stores, external logs or Cloudflare secrets, and cannot prove that no credential has ever leaked. If a real credential is suspected to have been committed, the owner must revoke/rotate it and inspect history/provider audit logs.
 
