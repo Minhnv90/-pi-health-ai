@@ -9,7 +9,9 @@ test("staging frontend sends Pi, health, guardian-consent and AI Teacher request
   assert.match(html, /\/api\/pi\/verify/);
   assert.match(html, /\/api\/guardian\/consent/);
   assert.match(html, /\/api\/health-assist/);
-  assert.match(html, /\/api\/teacher-assist/);\n  assert.match(html, /\/api\/guardian-memory/);\n  assert.match(html, /consent_scope:\s*\["memory_preferences"\]/);
+  assert.match(html, /\/api\/teacher-assist/);
+  assert.match(html, /\/api\/guardian-memory/);
+  assert.match(html, /consent_scope:\s*\["memory_preferences"\]/);
   assert.match(html, /consent_scope:\s*\["learning_support"\]/);
   assert.ok(html.includes(stagingWorker));
 });
