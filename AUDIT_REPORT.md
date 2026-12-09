@@ -46,3 +46,32 @@ The secret-hygiene check is a conservative high-confidence pattern scan of track
 ## Acceptance
 
 **LOCAL AUTOMATED REGRESSION: PASS (60/60 prior app regression; latest secret hygiene 3/3 + scan PASS). REMOTE STAGING / END-TO-END ACCEPTANCE: BLOCKED.** PR #35 remains Draft and unmerged. No live infrastructure readiness is claimed.
+
+
+## Six-domain security acceptance matrix (CI evidence vs owner acceptance)
+
+Status vocabulary: PASS = directly evidenced by the cited automated test only; NOT VERIFIED = no direct evidence for the target environment; BLOCKED = owner decision/permission required. No row below certifies remote runtime.
+
+| Domain | CI/source evidence | Staging/owner status |
+|---|---|---|
+| Network | Build/security regression only; no live DNS/TLS/firewall inspection | NOT VERIFIED — verify HTTPS/TLS, DNS/domain routing, staging/production separation, origin policy |
+| Secure coding | Guardian Consent 60/60 and lifecycle/audit/rollback suite | PASS for tested regressions only; broader production code review NOT VERIFIED |
+| Identity & authorization | Invalid age/scopes/subject validation and mocked verifier paths | BLOCKED — owner confirms verifier Worker/service binding; verify real AuthN/AuthZ, family/child scopes and role boundaries |
+| Web security | Existing CI checks; no live browser/session penetration test | NOT VERIFIED — verify session/cookie/logout, CORS allowlist, abuse/rate limits, injection and RAG prompt-injection handling |
+| Cloud & DevSecOps | D1 Local migrations 0001–0007; tracked-file secret pattern scan | PASS for local migrations and scan scope only; remote D1/KV/Secrets/backup/Cron NOT VERIFIED |
+| Risk reporting | Audit report + test IDs/SHA | PASS for report artifact; DPIA/legal review, backup restore and incident response NOT VERIFIED |
+
+### Owner acceptance checklist — PHASE 6
+
+| Control | Status | Required proof |
+|---|---|---|
+| GitHub/Cloudflare/admin email MFA + recovery | BLOCKED | Owner demonstrates MFA enabled and recovery stored safely; do not share recovery codes |
+| Password ownership / no shared owner account | BLOCKED | Owner confirms private password manager and named individual accounts |
+| API token least privilege / per-app separation | BLOCKED | Owner confirms separate staging tokens, resource-limited scopes, expiry/rotation; never paste token values |
+| Cloudflare Secrets storage | NOT VERIFIED | Owner confirms secret names/bindings in dashboard without exposing values |
+| Git history / Actions secrets / external log review | NOT VERIFIED | Separate history and provider audit scan; current scanner covers tracked working files only |
+| HEALTH vs PORTWAY D1/KV/Worker/Secrets isolation | NOT VERIFIED | Dashboard evidence of distinct resource IDs, bindings and environment variables |
+| Backup / restore | NOT VERIFIED | Owner-approved staging restore drill and recovery point evidence |
+| Merge / production deploy approval | BLOCKED | Explicit owner decision after all required gates pass |
+
+Do not enter real health data, child data or family data into staging until consent, identity and access controls are directly accepted. No secrets or token values were inspected or changed by this QA cycle.
