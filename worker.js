@@ -97,6 +97,12 @@ async function searchKnowledge(env, question, limit = 5, consentId = "") {
   return result.results || [];
 }
 
+async function preferenceMemoryKey(subjectId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(subjectId)));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return "healthsi:preferences:v1:" + hex;
+}
+
 async function verifyGuardianIdentity(request, env, subjectId, subjectAge) {
   const verifier = env.GUARDIAN_IDENTITY_VERIFIER;
   const authorization = request.headers.get("Authorization") || "";
@@ -211,7 +217,7 @@ async function handleGuardianConsent(request, env, headers, url) {
       try {
         const revokedScopes = JSON.parse(current.consent_scope);
         if (Array.isArray(revokedScopes) && revokedScopes.includes("memory_preferences") && typeof env.MEMORY_KV?.delete === "function") {
-          await env.MEMORY_KV.delete("healthsi:preferences:v1:" + consentId);
+          await env.MEMORY_KV.delete(await preferenceMemoryKey(current.subject_id));
         }
       } catch { console.error("HEALTH SI preference memory cleanup deferred after consent revocation"); }
       return Response.json({
@@ -474,7 +480,7 @@ export default {
       if (!Array.isArray(scopes) || !scopes.includes("memory_preferences")) return Response.json({ error: "Consent scope does not permit preference memory." }, { status: 403, headers });
       const identity = await verifyGuardianIdentity(request, env, consent.subject_id, consent.subject_age);
       if (!identity || identity.guardian_id !== consent.guardian_id) return Response.json({ error: "Verified guardian identity is required." }, { status: 403, headers });
-      const key = "healthsi:preferences:v1:" + consentId;
+      const key = await preferenceMemoryKey(consent.subject_id);
       if (action === "read") {
         try {
           const stored = await env.MEMORY_KV.get(key, "json");
