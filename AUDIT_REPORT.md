@@ -2,45 +2,44 @@
 
 - Audit date: 2026-12-09 (Asia/Ho_Chi_Minh)
 - Working branch: `chore/auto-qa-hardening-2026-12-09`
-- Base: follow-up source line from PR #34 head `83941faf3703fa547a93ddd04b48ca4c3fdf5838`
-- Latest audited baseline commit: `83941faf3703fa547a93ddd04b48ca4c3fdf5838`
-- Latest QA source commit: `6795a35874b8e05345f411d01d1ebe6a61c28b12` (guardian consent test hardening); report file commit is the subsequent PR head SHA.
-- Main/production untouched. No staging or production deploy. No remote D1/KV migration or write. No secrets/token/config edits.
+- Draft PR: https://github.com/Minhnv90/-pi-health-ai/pull/35
+- Base: PR #34 source line `83941faf3703fa547a93ddd04b48ca4c3fdf5838`
+- Latest tested source commit: `a45ece67fba3f8455ee43c6839b8aefad8209540`
+- Latest QA report update is committed separately after the tested source commit; check PR head for the report commit SHA.
+- Main/production untouched. No staging or production deploy. No remote D1/KV migration or write. No secrets/token edits.
 
-## Test evidence and counts
+## Automated test evidence
 
-| Scope | PASS | FAIL | BLOCKED / pending |
-|---|---:|---:|---:|
-| Latest recorded HEALTH D1 Local + regression workflow (run 48195051228, commit 9ef1adeb7f5082af8f09fd9b8b642e62484b40c9) | 57 tests | 0 | 0 |
-| New auto-QA branch CI | 0 confirmed | 0 confirmed | BLOCKED: no workflow run is returned for the PR head SHA by GitHub Actions query; requires workflow trigger/runner confirmation |
-| Remote staging acceptance | — | — | BLOCKED: owner-controlled infrastructure and binding |
+| Gate | Result | Evidence |
+|---|---:|---|
+| Wrangler D1 Local migrations 0001–0007 | PASS | workflow run `48202901968`, migration step completed successfully |
+| Existing regression + Guardian Consent tests | 60 PASS / 0 FAIL / 0 skipped | workflow run `48202901968`, job `147959474546` |
+| Workflow/job | PASS | `HEALTH SI reference regression`, conclusion `success` |
 
-The baseline workflow explicitly applied migrations 0001–0007 to Wrangler D1 Local and ran the existing regression plus guardian-consent suite. Log summary: tests=57, pass=57, fail=0, skipped=0. This is baseline evidence, not a claim that the new branch has already passed.
+**Totals for the latest executed regression suite: 60/60 PASS, 0 FAIL, 0 skipped.** The earlier first QA run had 59/60 because an old test expected 403 for an empty subject ID; validation correctly rejects the malformed request with HTTP 400 before invoking the verifier. The test expectation was corrected, and the rerun passed.
 
-## Source review findings
+## Source review and coverage
 
-1. Guardian consent currently accepts child ages 0–17. Adult self-consent is not implemented; do not silently widen this contract.
-2. `worker.js` calls `env.GUARDIAN_IDENTITY_VERIFIER.fetch(...)`; the reviewed `wrangler.toml` did not declare that service binding. Staging verifier service name/environment must be supplied by the owner.
-3. SQLite/mock verifier tests do not prove the real Cloudflare service binding or remote D1 behavior.
-4. Existing local regression covers review/RAG lifecycle, stale approval invalidation, replay idempotency, concurrent review, append-only audit events, and atomic rollback. PR #34 adds early rejection of invalid adult-age input before external verifier invocation and removes UTF-8 BOM from migration 0007. Auto-QA branch adds coverage for fractional age and empty consent scopes, asserting HTTP 400, zero verifier calls, and no consent rows; this test change is awaiting execution because no workflow run is visible for the branch SHA.
+- Guardian Consent: fractional age and empty consent scopes return HTTP 400 before verifier invocation; tests assert zero verifier calls and no consent rows. Empty subject ID also expects HTTP 400.
+- RAG/review lifecycle: existing SQLite regression covers submit/review/eligibility and reject/revoke, stale approval clearing on resubmission, version increments, immutable event history, unauthorized/repeated transitions, and competing reviewers.
+- Audit/replay/atomicity: existing regression covers append-only review events, rollback when event insertion fails, and zero-row event insertion rollback.
+- Migrations 0001–0007 were applied to Wrangler D1 Local only.
 
-## Files changed on the auto-QA branch
+## Files changed on the QA branch
 
-- `tests/health-guardian-consent.test.mjs` — added fractional-age and empty-scope pre-verifier rejection regression.
-- `AUDIT_REPORT.md` — this report.
+- `.github/workflows/health-reference-regression.yml` — include the QA branch in push workflow filters so regression CI executes there.
+- `tests/health-guardian-consent.test.mjs` — add fractional-age and empty-scope pre-verifier rejection cases.
+- `tests/health-guardian-consent.sqlite.test.mjs` — align empty subject-ID expectation with input validation (HTTP 400).
+- `AUDIT_REPORT.md` — this evidence report.
 
-The related prerequisite hardening is in stacked PR #34:
-- `worker.js`
-- `tests/health-guardian-consent.test.mjs`
-- `migrations/0007_guardian_atomic_revoke.sql`
+Related prerequisite hardening remains in stacked PR #34, including `worker.js` and migration `0007_guardian_atomic_revoke.sql`.
 
-## Owner approvals / BLOCKED items
+## BLOCKED — owner approval required
 
-- Confirm the exact Guardian Identity Verifier Worker/service binding name and staging environment; then owner may add the staging-only service binding.
-- Decide and approve a separate adult self-consent identity and consent contract if adults are in scope. No implementation is assumed.
-- Owner must run/authorize staging-only checks for service binding, remote D1 schema, KV, and Cron. No such infrastructure action was performed here.
-- Review and merge Draft PRs only after CI and independent review are green.
+1. Confirm the exact Guardian Identity Verifier Worker/service binding name and target environment. Reviewed configuration did not establish the binding; mock verifier tests do not prove a real Cloudflare service binding.
+2. Decide whether adult self-consent is in scope and approve a separate identity/consent contract. Current Guardian Consent contract is for child ages 0–17; no adult behavior is assumed.
+3. Owner-controlled staging acceptance is still required for real service binding, remote D1 schema, KV, Access/identity, and Cron. No live infrastructure has been accessed or changed here.
 
-## Acceptance status
+## Acceptance
 
-**NOT ACCEPTED / BLOCKED.** Source-level baseline is green (57/57); two additional edge-case assertions are committed but unexecuted because no new-branch workflow run is visible. Remote staging prerequisites are unresolved. No production readiness claim is made.
+**LOCAL AUTOMATED REGRESSION: PASS (60/60). REMOTE STAGING / END-TO-END ACCEPTANCE: BLOCKED.** This report does not claim live Cloudflare binding, remote D1/KV, or production readiness. PR #35 remains Draft and unmerged pending independent review and owner approvals.
