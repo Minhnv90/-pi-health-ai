@@ -127,15 +127,16 @@ async function handleGuardianConsent(request, env, headers, url) {
   if (action === "grant") {
     const subjectId = safeText(body.subject_id, 128);
     const age = body.subject_age;
-    const identity = await verifyGuardianIdentity(request, env, subjectId, age);
-    if (!identity || safeText(body.guardian_id, 200) !== identity.guardian_id) return Response.json({ error: "Verified guardian identity and subject-specific authority are required." }, { status: 403, headers });
     const scopes = body.consent_scope;
-    if (!identity.is_guardian) return Response.json({ error: "Verified guardian authority is required." }, { status: 403, headers });
+    // Reject malformed or non-child consent requests before contacting the identity verifier.
     if (!subjectId || !Number.isSafeInteger(age) || age < 0 || age > 17 ||
         !Array.isArray(scopes) || !scopes.length ||
         scopes.some(scope => !["health_assist", "knowledge_rag", "learning_support"].includes(scope))) {
       return Response.json({ error: "subject_id, child subject_age, and a valid consent_scope are required." }, { status: 400, headers });
     }
+    const identity = await verifyGuardianIdentity(request, env, subjectId, age);
+    if (!identity || safeText(body.guardian_id, 200) !== identity.guardian_id) return Response.json({ error: "Verified guardian identity and subject-specific authority are required." }, { status: 403, headers });
+    if (!identity.is_guardian) return Response.json({ error: "Verified guardian authority is required." }, { status: 403, headers });
     const scopeJson = JSON.stringify([...new Set(scopes)]);
     try {
       const insertConsent = env.KNOWLEDGE_DB.prepare(

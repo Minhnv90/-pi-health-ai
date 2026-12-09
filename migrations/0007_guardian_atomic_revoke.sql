@@ -1,4 +1,4 @@
-﻿-- HEALTH SI P0: bind each revocation to exactly one atomic state transition.
+-- HEALTH SI P0: bind each revocation to exactly one atomic state transition.
 -- Source-only. Do not apply to remote D1 without separate owner approval.
 
 ALTER TABLE health_guardian_consents
