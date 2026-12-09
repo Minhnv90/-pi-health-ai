@@ -49,5 +49,5 @@ test("Guardian Memory UI stores only allowlisted preferences with explicit scope
   assert.match(html, /id="deleteMemory"/);
   assert.match(html, /id="revokeMemoryConsent"/);
   assert.match(html, /memory_preferences/);
-  assert.match(html, /Không lưu triệu chứng/);
+  assert.match(html, /không lưu triệu chứng/i);
 });
