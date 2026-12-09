@@ -20,6 +20,7 @@ on:
       - fix/health-rag-gate-staging-20261204
       - test/health-review-negative-consent-v1
       - chore/auto-qa-hardening-2026-12-09
+      - fix/p0-guardian-consent-contract-20261209
     paths:
       - 'worker.js'
       - 'wrangler.toml'
