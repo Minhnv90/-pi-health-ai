@@ -89,6 +89,34 @@ function sample(id, consentId) {
   };
 }
 
+test("invalid adult or malformed child age is rejected before calling the guardian identity verifier", async () => {
+  const db = new DatabaseSync(":memory:");
+  let verifierCalls = 0;
+  try {
+    applyMigrations(db);
+    const env = {
+      ...makeEnv(db),
+      GUARDIAN_IDENTITY_VERIFIER: {
+        async fetch() {
+          verifierCalls += 1;
+          return Response.json({ verified: true, guardian_id: GUARDIAN_ID, is_guardian: true });
+        }
+      }
+    };
+    const response = await worker.fetch(new Request("https://health-si.test/api/guardian/consent", {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/json", Authorization: GUARDIAN_AUTH },
+      body: JSON.stringify({
+        action: "grant", consent_id: "invalid-adult-consent", guardian_id: GUARDIAN_ID,
+        subject_id: "pseudonymous-subject", subject_age: 18, consent_scope: ["health_assist"]
+      })
+    }), env);
+    assert.equal(response.status, 400);
+    assert.equal(verifierCalls, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM health_guardian_consents").get().n, 0);
+  } finally { db.close(); }
+});
+
 test("verified guardian can grant a scoped child consent contract", async () => {
   const db = new DatabaseSync(":memory:");
   try {
