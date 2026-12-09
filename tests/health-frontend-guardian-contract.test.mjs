@@ -41,3 +41,13 @@ test("AI Teacher frontend uses a separate learning_support consent and authentic
   assert.match(html, /revokeTeacherConsent/);
   assert.match(html, /activeTeacherConsentSubjectId/);
 });
+
+test("Guardian Memory UI stores only allowlisted preferences with explicit scope and delete/revoke controls", () => {
+  assert.match(html, /id="guardian-memory"/);
+  assert.match(html, /consent_scope:\s*\["memory_preferences"\]/);
+  assert.match(html, /\/api\/guardian-memory/);
+  assert.match(html, /id="deleteMemory"/);
+  assert.match(html, /id="revokeMemoryConsent"/);
+  assert.match(html, /memory_preferences/);
+  assert.match(html, /Không lưu triệu chứng/);
+});
