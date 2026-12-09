@@ -247,3 +247,40 @@ test("Guardian Memory repeats 100 authorized reads without leaking subject ident
     assert.equal(response.status, 200, "repeat " + (i + 1));
   }
 });
+
+test("Guardian consent revocation attempts immediate deletion of scoped Memory", async () => {
+  const current = {
+    consent_id: "consent-memory", guardian_id: "guardian-123",
+    subject_id: "child-record-7", subject_age: 10,
+    consent_scope: JSON.stringify(["memory_preferences"]),
+    status: "active", last_revocation_event_id: null
+  };
+  let deleted = 0;
+  const env = {
+    ALLOWED_ORIGINS: "https://health-si.example",
+    KNOWLEDGE_DB: {
+      prepare(sql) {
+        return {
+          bind() { return this; },
+          async first() { return current; }
+        };
+      },
+      async batch() { current.status = "revoked"; return [{ success: true }]; }
+    },
+    GUARDIAN_IDENTITY_VERIFIER: {
+      async fetch(request) {
+        const input = await request.json();
+        return Response.json({ verified: true, guardian_id: "guardian-123", verified_subject_id: input.subject_id, is_guardian: true });
+      }
+    },
+    MEMORY_KV: { async delete(key) { assert.match(key, /^healthsi:preferences:v1:[a-f0-9]{64}$/); deleted++; } }
+  };
+  const response = await worker.fetch(new Request("https://health-si-staging.example/api/guardian/consent", {
+    method: "POST",
+    headers: { Origin: "https://health-si.example", Authorization: "Bearer short-lived-test-session", "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "revoke", consent_id: "consent-memory" })
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "revoked");
+  assert.equal(deleted, 1);
+});
