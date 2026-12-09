@@ -10,6 +10,7 @@ on:
       - 'worker.js'
       - 'index.html'
       - 'wrangler.toml'
+      - 'wrangler.staging.toml'
       - 'migrations/**'
       - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
@@ -25,6 +26,7 @@ on:
     paths:
       - 'worker.js'
       - 'wrangler.toml'
+      - 'wrangler.staging.toml'
       - 'migrations/**'
       - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
