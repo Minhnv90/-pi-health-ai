@@ -17,6 +17,7 @@ on:
       - fix/health-reference-folding-20261201
       - fix/health-rag-gate-staging-20261204
       - test/health-review-negative-consent-v1
+      - chore/auto-qa-hardening-2026-12-09
     paths:
       - 'worker.js'
       - 'wrangler.toml'
