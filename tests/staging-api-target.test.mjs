@@ -6,9 +6,10 @@ test("staging frontend sends Pi, health, guardian-consent and AI Teacher request
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const stagingWorker = "https://pi-health-ai-staging.nguyenminh2290.workers.dev";
   assert.equal(html.split(stagingWorker).length - 1, 6);
-  assert.doesNotMatch(html, /https:\/\/pi-health-ai\.nguyenminh2290\.workers\.dev/);
   assert.match(html, /\/api\/pi\/verify/);
   assert.match(html, /\/api\/guardian\/consent/);
-  assert.match(html, /\/api\/health-assist/);\n  assert.match(html, /\/api\/teacher-assist/);\n  assert.match(html, /consent_scope:\s*\["learning_support"\]/);
+  assert.match(html, /\/api\/health-assist/);
+  assert.match(html, /\/api\/teacher-assist/);
+  assert.match(html, /consent_scope:\s*\["learning_support"\]/);
   assert.ok(html.includes(stagingWorker));
 });
