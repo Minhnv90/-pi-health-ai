@@ -28,3 +28,8 @@ test("HEALTH frontend binds active consent to the same subject and supports revo
 test("HEALTH frontend fails closed when Guardian Identity session is absent", () => {
   assert.match(html, /Chưa kết nối phiên xác minh Guardian Identity/);
 });
+
+test("HEALTH frontend rejects a blank subject age instead of coercing it to zero", () => {
+  assert.match(html, /subjectAgeRaw=\$\("healthSubjectAge"\)\.value\.trim\(\)/);
+  assert.match(html, /subjectAgeRaw===""\?NaN:Number\(subjectAgeRaw\)/);
+});
