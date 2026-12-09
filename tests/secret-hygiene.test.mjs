@@ -1,3 +1,4 @@
+// secret-hygiene: allow-test-fixtures — synthetic detection samples only
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findSecretFindings } from '../scripts/secret-hygiene.mjs';
