@@ -8,6 +8,7 @@ on:
       - fix/p0-guardian-consent-contract-20261209
     paths:
       - 'worker.js'
+      - 'index.html'
       - 'wrangler.toml'
       - 'migrations/**'
       - 'tests/**'
