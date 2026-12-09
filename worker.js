@@ -88,7 +88,7 @@ async function searchKnowledge(env, question, limit = 5, consentId = "") {
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND (trim(review_due_at) = '' OR (datetime(review_due_at) IS NOT NULL AND datetime(review_due_at) > CURRENT_TIMESTAMP)) AND (consent_id IS NULL OR consent_id = ?) AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND (review_due_at IS NULL OR trim(review_due_at) = '' OR (datetime(review_due_at) IS NOT NULL AND datetime(review_due_at) > CURRENT_TIMESTAMP)) AND (consent_id IS NULL OR consent_id = ?) AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
   const binds = [consentId || ""];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
