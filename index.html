@@ -158,7 +158,8 @@ $("askHealthAI").addEventListener("click",async()=>{
   const endpoint="https://pi-health-ai-staging.nguyenminh2290.workers.dev";
   const question=$("healthQuestion").value.trim();
   const subjectId=$("healthSubjectId").value.trim();
-  const subjectAge=Number($("healthSubjectAge").value);
+  const subjectAgeRaw=$("healthSubjectAge").value.trim();
+  const subjectAge=subjectAgeRaw===""?NaN:Number(subjectAgeRaw);
   if(!question){setStatus("healthAIStatus","Hãy nhập câu hỏi.");return}
   if(!$("healthConsent").checked){setStatus("healthAIStatus","Cần sự đồng ý rõ ràng của người giám hộ.");return}
   if(!subjectId||subjectId.length>128||!Number.isSafeInteger(subjectAge)||subjectAge<0||subjectAge>17){setStatus("healthAIStatus","Cần mã hồ sơ nội bộ hợp lệ và tuổi từ 0 đến 17.");return}
