@@ -4,11 +4,13 @@ on:
     branches:
       - staging/si-handover
       - fix/health-rag-gate-staging-20261204
+      - fix/health-guardian-input-validation-20261209
     paths:
       - 'worker.js'
       - 'wrangler.toml'
       - 'migrations/**'
       - 'tests/**'
+      - 'scripts/**'
       - '.github/workflows/health-reference-regression.yml'
   push:
     branches:
@@ -17,11 +19,13 @@ on:
       - fix/health-reference-folding-20261201
       - fix/health-rag-gate-staging-20261204
       - test/health-review-negative-consent-v1
+      - chore/auto-qa-hardening-2026-12-09
     paths:
       - 'worker.js'
       - 'wrangler.toml'
       - 'migrations/**'
       - 'tests/**'
+      - 'scripts/**'
       - '.github/workflows/health-reference-regression.yml'
   workflow_dispatch:
 permissions:
@@ -29,12 +33,16 @@ permissions:
 jobs:
   health-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Secret hygiene regression
+        run: |
+          node --test tests/secret-hygiene.test.mjs
+          node scripts/secret-hygiene.mjs
       - name: Apply HEALTH SI migrations to Wrangler D1 Local only
         shell: bash
         run: |
@@ -56,6 +64,31 @@ jobs:
           npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('health_guardian_consents','health_guardian_consent_events','health_knowledge'); SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'health_guardian_consent_events_no_%' ORDER BY name;" 2>&1 | tee -a artifacts/health-d1-local.log
       - name: Run complete existing regression plus guardian consent tests
         run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs
+      - name: Repeat full HEALTH SI regression 100 times
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_files=(
+            tests/p0-health-reference-match.test.mjs
+            tests/health-d1-rag.test.mjs
+            tests/health-sqlite-integration.test.mjs
+            tests/staging-api-target.test.mjs
+            tests/health-api-safety.test.mjs
+            tests/health-cron.test.mjs
+            tests/health-review-audit.test.mjs
+            tests/health-guardian-consent.test.mjs
+            tests/health-guardian-consent.sqlite.test.mjs
+          )
+          for repeat in $(seq 1 100); do
+            log="/tmp/health-si-regression-${repeat}.log"
+            if ! node --test "${test_files[@]}" > "$log" 2>&1; then
+              echo "HEALTH SI regression iteration ${repeat}/100 FAILED"
+              cat "$log"
+              exit 1
+            fi
+            printf "HEALTH SI regression iteration %03d/100: PASS\\n" "$repeat"
+          done
+          echo "HEALTH SI regression: 100/100 iterations PASS"
       - name: Upload D1 Local migration log
         if: always()
         uses: actions/upload-artifact@v4

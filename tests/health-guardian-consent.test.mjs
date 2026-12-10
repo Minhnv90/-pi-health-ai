@@ -117,7 +117,7 @@ test("invalid adult or malformed child age is rejected before calling the guardi
   } finally { db.close(); }
 });
 
-test("invalid adult or malformed child age is rejected before calling the guardian identity verifier", async () => {
+test("empty or whitespace-only subject IDs are rejected before calling the guardian identity verifier", async () => {
   const db = new DatabaseSync(":memory:");
   let verifierCalls = 0;
   try {
@@ -131,15 +131,50 @@ test("invalid adult or malformed child age is rejected before calling the guardi
         }
       }
     };
-    const response = await worker.fetch(new Request("https://health-si.test/api/guardian/consent", {
-      method: "POST",
-      headers: { Origin: ORIGIN, "Content-Type": "application/json", Authorization: GUARDIAN_AUTH },
-      body: JSON.stringify({
-        action: "grant", consent_id: "invalid-adult-consent", guardian_id: GUARDIAN_ID,
-        subject_id: "pseudonymous-subject", subject_age: 18, consent_scope: ["health_assist"]
-      })
-    }), env);
-    assert.equal(response.status, 400);
+    for (const [consentId, subjectId] of [
+      ["empty-subject", ""],
+      ["whitespace-subject", "   "]
+    ]) {
+      const response = await worker.fetch(new Request("https://health-si.test/api/guardian/consent", {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json", Authorization: GUARDIAN_AUTH },
+        body: JSON.stringify({
+          action: "grant", consent_id: consentId, guardian_id: GUARDIAN_ID,
+          subject_id: subjectId, subject_age: 12, consent_scope: ["health_assist"]
+        })
+      }), env);
+      assert.equal(response.status, 400);
+    }
+    assert.equal(verifierCalls, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM health_guardian_consents").get().n, 0);
+  } finally { db.close(); }
+});
+
+test("fractional child age and empty consent scopes are rejected without verifier calls", async () => {
+  const db = new DatabaseSync(":memory:");
+  let verifierCalls = 0;
+  try {
+    applyMigrations(db);
+    const env = {
+      ...makeEnv(db),
+      GUARDIAN_IDENTITY_VERIFIER: {
+        async fetch() {
+          verifierCalls += 1;
+          return Response.json({ verified: true, guardian_id: GUARDIAN_ID, is_guardian: true });
+        }
+      }
+    };
+    for (const payload of [
+      { action: "grant", consent_id: "fractional-age", guardian_id: GUARDIAN_ID, subject_id: "subject-a", subject_age: 12.5, consent_scope: ["health_assist"] },
+      { action: "grant", consent_id: "empty-scopes", guardian_id: GUARDIAN_ID, subject_id: "subject-b", subject_age: 12, consent_scope: [] }
+    ]) {
+      const response = await worker.fetch(new Request("https://health-si.test/api/guardian/consent", {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json", Authorization: GUARDIAN_AUTH },
+        body: JSON.stringify(payload)
+      }), env);
+      assert.equal(response.status, 400);
+    }
     assert.equal(verifierCalls, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM health_guardian_consents").get().n, 0);
   } finally { db.close(); }

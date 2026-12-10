@@ -131,7 +131,7 @@ test("guardian consent grant is default-deny without verified subject-specific g
     assert.equal(wrongGuardian.response.status, 403);
 
     const noSubject = await call(db, "/api/guardian/consent", grantBody({ subject_id: "" }));
-    assert.equal(noSubject.response.status, 403);
+    assert.equal(noSubject.response.status, 400);
 
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_guardian_consents").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_guardian_consent_events").get().n, 0);
