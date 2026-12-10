@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const frontendSource = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const stagingConfig = await readFile(new URL("../wrangler.staging.toml", import.meta.url), "utf8");
 const { default: worker } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
@@ -252,4 +253,15 @@ test("AI provider failure returns a correlation ID and logs only sanitized diagn
 test("frontend keeps production as default and routes only explicit api=staging to staging Worker", () => {
   assert.match(frontendSource, /new URLSearchParams\(window\.location\.search\)\.get\("api"\)/);
   assert.equal((frontendSource.match(/apiMode==="staging"\?"https:\/\/pi-health-ai-staging\.nguyenminh2290\.workers\.dev":"https:\/\/pi-health-si\.nguyenminh2290\.workers\.dev"/g) || []).length, 2);
+});
+
+test("staging Wrangler config is isolated and persists Worker logs without secrets", () => {
+  assert.match(stagingConfig, /^name = "pi-health-ai-staging"$/m);
+  assert.match(stagingConfig, /database_name = "health-si-knowledge-staging"/);
+  assert.match(stagingConfig, /database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"/);
+  assert.match(stagingConfig, /binding = "MEMORY"\s+id = "629eb30b9af743fe9d433e348c42149b"/);
+  assert.match(stagingConfig, /namespace_id = "2004"/);
+  assert.match(stagingConfig, /invocation_logs = true/);
+  assert.match(stagingConfig, /persist = true/);
+  assert.doesNotMatch(stagingConfig, /KNOWLEDGE_ADMIN_TOKEN/);
 });
