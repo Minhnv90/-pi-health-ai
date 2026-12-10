@@ -1,0 +1,50 @@
+# STAGING ONLY.
+# Deploy with: npx wrangler deploy --config wrangler.staging.toml
+# Do not use the root wrangler.toml for staging; it targets pi-health-si (production).
+
+name = "pi-health-ai-staging"
+main = "worker.js"
+compatibility_date = "2026-11-21"
+
+[vars]
+ALLOWED_ORIGINS = "https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "KNOWLEDGE_DB"
+database_name = "health-si-knowledge-staging"
+database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "MEMORY"
+id = "629eb30b9af743fe9d433e348c42149b"
+
+# Separate staging limiter namespace; verify 2004 is unused by other account Workers before deploy.
+[[ratelimits]]
+name = "AI_RATE_LIMITER"
+namespace_id = "2004"
+
+  [ratelimits.simple]
+  limit = 8
+  period = 60
+
+[observability]
+enabled = true
+
+  [observability.logs]
+  enabled = true
+  head_sampling_rate = 1
+  invocation_logs = true
+  persist = true
+
+  [observability.traces]
+  enabled = false
+  head_sampling_rate = 1
+  persist = true
+
+  [observability.issues]
+  enabled = false
