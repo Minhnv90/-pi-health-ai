@@ -23,4 +23,8 @@ jobs:
       - name: Check Worker syntax
         run: node --input-type=module --check < worker.js
       - name: Run Worker regression tests
-        run: node --test tests/worker.test.mjs
+        run: |
+          for i in $(seq 1 100); do
+            node --test --test-reporter=dot tests/worker.test.mjs >/dev/null || exit 1
+          done
+          echo "100 regression rounds passed"
