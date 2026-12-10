@@ -210,7 +210,7 @@ test("D1 migration contains every knowledge field used by the Worker", async () 
   const fieldDeclaration = source.match(/const KNOWLEDGE_FIELDS = \[(.*?)\];/s);
   assert.ok(fieldDeclaration, "Worker knowledge field declaration must exist");
   const workerFields = [...fieldDeclaration[1].matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
-  const schemaColumns = [...migration.matchAll(/^\\s{2}([a-z_]+)\\s+(?:TEXT|INTEGER|REAL|BLOB)\\b/gm)].map(match => match[1]);
+  const schemaColumns = [...migration.matchAll(/^\s{2}([a-z_]+)\s+(?:TEXT|INTEGER|REAL|BLOB)\b/gm)].map(match => match[1]);
   assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS health_knowledge"));
   assert.deepEqual(workerFields.filter(field => !schemaColumns.includes(field)), []);
 });
