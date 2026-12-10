@@ -257,6 +257,7 @@ test("frontend keeps production as default and routes only explicit api=staging 
 
 test("staging Wrangler config is isolated and persists Worker logs without secrets", () => {
   assert.match(stagingConfig, /^name = "pi-health-ai-staging"$/m);
+  assert.match(stagingConfig, /https:\/\/health-si-frontend-staging\.nguyenminh2290\.workers\.dev/);
   assert.match(stagingConfig, /database_name = "health-si-knowledge-staging"/);
   assert.match(stagingConfig, /database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"/);
   assert.match(stagingConfig, /binding = "MEMORY"\s+id = "629eb30b9af743fe9d433e348c42149b"/);
