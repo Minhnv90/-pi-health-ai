@@ -51,7 +51,8 @@ test("status endpoint responds without invoking AI", async () => {
   const e = env();
   const res = await worker.fetch(request("/api/status", { method: "GET", origin: null }), e.value);
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).status, "online");
+  const status = await res.json(); assert.equal(status.status, "online");
+  assert.equal(status.rate_limiter_configured, true); assert.equal(status.knowledge_db_configured, false); assert.equal(status.ai_model, "test-model");
   assert.deepEqual(e.calls(), { limiterCalls: 0, aiCalls: 0 });
 });
 
