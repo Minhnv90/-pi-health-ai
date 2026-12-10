@@ -109,7 +109,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
-      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), ai_model: env.AI_MODEL || null, rate_limiter_configured: typeof env.AI_RATE_LIMITER?.limit === "function", knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL", typeof env.AI_RATE_LIMITER?.limit === "function" ? null : "AI_RATE_LIMITER"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     }
     const headers = cors(request, env);
     if (!headers) return new Response("Origin not allowed", { status: 403 });
