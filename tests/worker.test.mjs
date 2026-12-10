@@ -253,6 +253,7 @@ test("AI provider failure returns a correlation ID and logs only sanitized diagn
 test("frontend keeps production as default and routes only explicit api=staging to staging Worker", () => {
   assert.match(frontendSource, /new URLSearchParams\(window\.location\.search\)\.get\("api"\)/);
   assert.equal((frontendSource.match(/apiMode==="staging"\?"https:\/\/pi-health-ai-staging\.nguyenminh2290\.workers\.dev":"https:\/\/pi-health-si\.nguyenminh2290\.workers\.dev"/g) || []).length, 2);
+  assert.match(frontendSource, /data\.request_id\?" · Mã tra cứu: "/);
 });
 
 test("staging Wrangler config is isolated and persists Worker logs without secrets", () => {
