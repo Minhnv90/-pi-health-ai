@@ -142,7 +142,7 @@ test("real SQLite worker runtime enforces submit → review → RAG eligibility 
   try {
     applyMigrations(db);
 
-    const submitted = await call(db, "/api/admin/knowledge/upsert", { record: sample("approved-record") }, ADMIN_TOKEN);
+    const submitted = await call(db, "/api/admin/knowledge/upsert", { record: sample("approved-record", { review_due_at: "2099-12-31T23:59:59Z" }) }, ADMIN_TOKEN);
     assert.equal(submitted.response.status, 200);
     let row = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("approved-record");
     assert.equal(row.approval_status, "needs_review");

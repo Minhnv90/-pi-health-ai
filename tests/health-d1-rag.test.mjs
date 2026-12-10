@@ -97,7 +97,7 @@ function makeDb(seed = []) {
               assert.match(sql, /approval_status = 'approved' AND rag_enabled = 1/);
               const terms = values.slice(0, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
               const rows = [...records.values()].filter(row =>
-                row.approval_status === "approved" && row.rag_enabled === 1 &&
+                row.approval_status === "approved" && row.rag_enabled === 1 && typeof row.review_due_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(row.review_due_at) && new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at && Date.parse(row.review_due_at) > Date.now() &&
                 terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)))
               );
               return { results: rows.slice(0, values.at(-1)) };
@@ -177,7 +177,7 @@ const sample = (id, extra = {}) => ({
   id, title: "Fever education", topic: "health literacy", summary: "Fever basics",
   body: "Fever is a regulated immune response.", source_title: "Public health guide",
   source_organization: "Official health agency", source_url: "https://example.org/fever",
-  approval_status: "needs_review", rag_enabled: 0, ...extra
+  approval_status: "needs_review", rag_enabled: 0, review_due_at: "2099-12-31T23:59:59Z", ...extra
 });
 
 test("review endpoint rejects missing and incorrect tokens before touching D1", async () => {
@@ -307,4 +307,17 @@ test("upsert refuses to run without a server-side submitter identity", async () 
   const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("missing-admin-id") }, ADMIN_TOKEN, { KNOWLEDGE_ADMIN_ID: "" });
   assert.equal(result.response.status, 503);
   assert.equal(db.records.size, 0);
+});
+
+test("RAG excludes expired, empty, null, and impossible review deadlines", async () => {
+  const db = makeDb([
+    sample("current", { approval_status: "approved", rag_enabled: 1 }),
+    sample("expired", { approval_status: "approved", rag_enabled: 1, review_due_at: "2000-01-01T00:00:00Z" }),
+    sample("empty", { approval_status: "approved", rag_enabled: 1, review_due_at: "" }),
+    sample("null", { approval_status: "approved", rag_enabled: 1, review_due_at: null }),
+    sample("impossible", { approval_status: "approved", rag_enabled: 1, review_due_at: "2026-02-30T00:00:00Z" })
+  ]);
+  const result = await call(db, "/api/knowledge/search", { query: "fever" });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.data.records.map(row => row.id), ["current"]);
 });
