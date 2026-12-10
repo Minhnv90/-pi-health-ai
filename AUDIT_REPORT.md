@@ -1,10 +1,10 @@
 # HEALTH SI — Autonomous QA & Security Handoff
 
-- Audit date: 2026-12-09 (Asia/Ho_Chi_Minh)
-- Application/workflow source commit exercised by the latest QA regression: `3327380b607ed398da99f6503cff84747ace3fde`
+- Audit date: 2026-12-10 (Asia/Ho_Chi_Minh)
+- Latest HEALTH QA source/workflow commit: `041fc2ef3da7c659529c10fa39a4c545536d9f04`
 - QA branch: `chore/auto-qa-hardening-2026-12-09`
 - Draft PR: https://github.com/Minhnv90/-pi-health-ai/pull/35
-- Latest exact-head validation run: `48242873476` on source SHA `3327380b607ed398da99f6503cff84747ace3fde`.
+- Latest exact-head validation run: `48445176213` on source SHA `041fc2ef3da7c659529c10fa39a4c545536d9f04`.
 - Latest Guardian Consent application source with full regression evidence: `a45ece67fba3f8455ee43c6839b8aefad8209540`
 - Main/production untouched. No remote D1/KV write or migration, no staging/production deploy, no secrets/token edits, no Pi transaction.
 
@@ -12,12 +12,12 @@
 
 | Gate | Result | Evidence |
 |---|---:|---|
-| Wrangler D1 Local migrations 0001–0007 | PASS | exact-head run `48242873476`, job `148094036225` |
-| Guardian Consent + reference regression | 60 PASS / 0 FAIL / 0 skipped | exact-head run `48242873476`, job `148094036225` |
-| Secret hygiene unit tests | PASS | exact-head run `48242873476`, job `148094036225` |
-| Tracked-file secret hygiene scan | PASS | exact-head run `48242873476`, job `148094036225` |
-| Historical QA branch push workflows | SUCCESS | runs `48236192906` and `48238300145` (older source revisions) |
-| Exact-head QA workflow (pull request) | SUCCESS | run `48242873476` on source SHA `3327380b607ed398da99f6503cff84747ace3fde` |
+| Wrangler D1 Local migrations 0001–0007 | PASS | exact-head run `48445176213`, job `148806800997` |
+| Guardian Consent + reference regression | 60 PASS / 0 FAIL / 0 skipped | exact-head run `48445176213`, job `148806800997` |
+| Secret hygiene unit tests | 3/3 PASS | exact-head run `48445176213`, job `148806800997` |
+| Tracked-file secret hygiene scan | PASS | exact-head run `48445176213`, job `148806800997` |
+| Full HEALTH regression repeated 100 times | 100/100 PASS | exact-head run `48445176213`, job `148806800997` |
+| Exact-head QA workflow (push) | SUCCESS | run `48445176213` on source SHA `041fc2ef3da7c659529c10fa39a4c545536d9f04` |
 
 The secret-hygiene check is a conservative high-confidence pattern scan of tracked working-tree files. It checks private-key headers, common GitHub/AWS/Slack token formats, JWT-shaped literals, URL credentials and literal credential assignments. Synthetic test fixtures are explicitly marked. This is not a provider-grade secret scanner, does not inspect Git history, GitHub Actions secret stores, external logs or Cloudflare secrets, and cannot prove that no credential has ever leaked. If a real credential is suspected to have been committed, the owner must revoke/rotate it and inspect history/provider audit logs.
 
@@ -27,6 +27,7 @@ The secret-hygiene check is a conservative high-confidence pattern scan of track
 - RAG/review lifecycle: SQLite suite covers submission/review/eligibility, reject/revoke, stale approval clearing on resubmission, version increments, immutable event history, unauthorized/repeated transitions and competing reviewers.
 - Audit/atomicity: append-only review events and rollback when event insertion fails or inserts zero rows are covered.
 - D1 migrations 0001–0007 ran against Wrangler D1 Local only.
+- Separate stacked Teacher/Memory branch `feat/teacher-memory-complete-20261209`, source SHA `bb0f009bcc5768eb89a98b966d98e09d01411a56`, run `48277360274`, job `148210516971`: 80/80 tests and 100/100 repeated regression PASS, including AI Teacher and Guardian Memory API tests. The tests use a mocked Guardian Identity verifier.
 
 ## Files changed on QA branch
 
@@ -39,9 +40,9 @@ The secret-hygiene check is a conservative high-confidence pattern scan of track
 
 ## BLOCKED — owner approval
 
-1. Confirm Guardian Identity Verifier Worker/service binding name and target environment; mock tests do not prove live binding.
-2. Decide whether adult self-consent is in scope and approve a separate contract; current guardian flow covers ages 0–17 only.
-3. Live Cloudflare service binding, remote D1/KV, Access/identity, Cron and full app E2E acceptance require owner authorization and staging evidence.
+1. BLOCKED: HEALTH staging `wrangler.toml` does not declare a `GUARDIAN_IDENTITY_VERIFIER` service binding. The real Guardian Identity service and binding target must be provisioned/verified; mock tests do not prove live identity.
+2. Decide whether adult self-consent and age-appropriate child assent are in scope; current flow covers guardian consent for ages 0–17, but no separate child-assent contract is evidenced.
+3. Live Cloudflare service binding, remote D1/KV, Access/identity, Cron, rate limiting, backup/restore and full app E2E acceptance remain NOT VERIFIED/BLOCKED.
 4. Owner must independently review GitHub/Cloudflare MFA, recovery methods, collaborator permissions, Actions secrets, Cloudflare API token scope/rotation and any credential history exposure. AI did not inspect or change secret values.
 
 ## Deployment procedure inventory
