@@ -129,6 +129,18 @@ export default {
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
     }
+    // Fail closed: never call the paid AI binding without an active Cloudflare rate limiter.
+    if (!env.AI_RATE_LIMITER || typeof env.AI_RATE_LIMITER.limit !== "function") {
+      return Response.json({ error: "AI protection is not configured.", code: "AI_RATE_LIMITER_MISSING" }, { status: 503, headers });
+    }
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (!clientIp) return Response.json({ error: "Client network identity is unavailable." }, { status: 503, headers });
+    try {
+      const limit = await env.AI_RATE_LIMITER.limit({ key: clientIp });
+      if (!limit?.success) return Response.json({ error: "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau một phút." }, { status: 429, headers: { ...headers, "Retry-After": "60" } });
+    } catch {
+      return Response.json({ error: "AI protection is temporarily unavailable." }, { status: 503, headers });
+    }
     if (env.AI_RATE_LIMITER && typeof env.AI_RATE_LIMITER.limit === "function") {
       const clientKey = request.headers.get("CF-Connecting-IP") || "unknown";
       const { success } = await env.AI_RATE_LIMITER.limit({ key: clientKey });
