@@ -1,10 +1,10 @@
 # HEALTH SI — Autonomous QA & Security Handoff
 
 - Audit date: 2026-12-09 (Asia/Ho_Chi_Minh)
-- Latest QA branch head after security matrix: `32f30d77c3b3b1f0408020225e4a95a509b1c7a5`
+- Application/workflow source commit exercised by the latest QA regression: `3327380b607ed398da99f6503cff84747ace3fde`
 - QA branch: `chore/auto-qa-hardening-2026-12-09`
 - Draft PR: https://github.com/Minhnv90/-pi-health-ai/pull/35
-- Latest QA branch code/workflow commit: `32f30d77c3b3b1f0408020225e4a95a509b1c7a5`
+- Latest exact-head validation run: `48242873476` on source SHA `3327380b607ed398da99f6503cff84747ace3fde`.
 - Latest Guardian Consent application source with full regression evidence: `a45ece67fba3f8455ee43c6839b8aefad8209540`
 - Main/production untouched. No remote D1/KV write or migration, no staging/production deploy, no secrets/token edits, no Pi transaction.
 
@@ -12,12 +12,12 @@
 
 | Gate | Result | Evidence |
 |---|---:|---|
-| Wrangler D1 Local migrations 0001–0007 | PASS | run `48202901968` |
-| Guardian Consent + reference regression | 60 PASS / 0 FAIL / 0 skipped | run `48202901968`, job `147959474546` |
-| Secret hygiene unit tests | 3/3 PASS | run `48236192906` |
-| Tracked-file secret hygiene scan | PASS | run `48236192906` |
-| Latest QA branch workflow (push) | SUCCESS | run `48236192906` (secret scan + 3 tests) and `48238300145` (latest QA branch regression on current HEAD) |
-| Latest QA branch workflow (pull request) | SUCCESS | run `48238300145` |
+| Wrangler D1 Local migrations 0001–0007 | PASS | exact-head run `48242873476`, job `148094036225` |
+| Guardian Consent + reference regression | 60 PASS / 0 FAIL / 0 skipped | exact-head run `48242873476`, job `148094036225` |
+| Secret hygiene unit tests | PASS | exact-head run `48242873476`, job `148094036225` |
+| Tracked-file secret hygiene scan | PASS | exact-head run `48242873476`, job `148094036225` |
+| Historical QA branch push workflows | SUCCESS | runs `48236192906` and `48238300145` (older source revisions) |
+| Exact-head QA workflow (pull request) | SUCCESS | run `48242873476` on source SHA `3327380b607ed398da99f6503cff84747ace3fde` |
 
 The secret-hygiene check is a conservative high-confidence pattern scan of tracked working-tree files. It checks private-key headers, common GitHub/AWS/Slack token formats, JWT-shaped literals, URL credentials and literal credential assignments. Synthetic test fixtures are explicitly marked. This is not a provider-grade secret scanner, does not inspect Git history, GitHub Actions secret stores, external logs or Cloudflare secrets, and cannot prove that no credential has ever leaked. If a real credential is suspected to have been committed, the owner must revoke/rotate it and inspect history/provider audit logs.
 
