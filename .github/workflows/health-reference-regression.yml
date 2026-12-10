@@ -1,30 +1,37 @@
 name: HEALTH SI reference regression
 on:
+  pull_request:
+    branches:
+      - staging/si-handover
+      - fix/health-rag-gate-staging-20261204
+    paths:
+      - 'worker.js'
+      - 'wrangler.toml'
+      - 'migrations/**'
+      - 'tests/**'
+      - '.github/workflows/health-reference-regression.yml'
   push:
     branches:
       - staging/si-handover
       - fix/health-reference-match-regression-20261201
       - fix/health-reference-folding-20261201
+      - fix/health-rag-gate-staging-20261204
     paths:
       - 'worker.js'
       - 'wrangler.toml'
-      - 'tests/health-cron.test.mjs'
-      - 'index.html'
-      - 'tests/staging-api-target.test.mjs'
-      - 'tests/health-api-safety.test.mjs'
-      - 'tests/p0-health-reference-match.test.mjs'
-      - 'tests/health-d1-rag.test.mjs'
+      - 'migrations/**'
+      - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  reference-match:
+  health-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs
+      - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs
