@@ -144,3 +144,49 @@ test("knowledge admin rejects missing or invalid admin token", async () => {
   const res = await worker.fetch(request("/api/admin/knowledge/upsert", { body: { record: { id: "x", title: "x", body: "x" } } }), e.value);
   assert.equal(res.status, 401);
 });
+
+test("AI configuration missing fails closed without AI execution", async () => {
+  const e = env({ AI: undefined });
+  const res = await worker.fetch(request("/api/health-assist", { body: validBody, headers: ip }), e.value);
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).code, "AI_CONFIG_MISSING");
+  assert.equal(e.calls().aiCalls, 0);
+});
+
+test("question longer than 5000 characters is rejected", async () => {
+  const e = env();
+  const res = await worker.fetch(request("/api/health-assist", { body: { consent: true, question: "x".repeat(5001) }, headers: ip }), e.value);
+  assert.equal(res.status, 400);
+  assert.equal(e.calls().aiCalls, 0);
+});
+
+test("Pi verification requires a bearer token", async () => {
+  const e = env();
+  const res = await worker.fetch(request("/api/pi/verify", { body: {} }), e.value);
+  assert.equal(res.status, 401);
+});
+
+test("knowledge search binds terms and queries approved records only", async () => {
+  let sql = "";
+  let bound = [];
+  const db = { prepare(statement) {
+    sql = statement;
+    return { bind(...values) { bound = values; return { async all() { return { results: [{ id: "approved-1" }] }; } }; } };
+  } };
+  const e = env({ KNOWLEDGE_DB: db });
+  const res = await worker.fetch(request("/api/knowledge/search", { body: { query: "huyết áp tại nhà" } }), e.value);
+  assert.equal(res.status, 200);
+  assert.match(sql, /approval_status = 'approved'/);
+  assert.ok(bound.length > 0);
+  assert.equal((await res.json()).records[0].id, "approved-1");
+});
+
+test("admin cannot mark knowledge approved without complete source provenance", async () => {
+  const e = env({ KNOWLEDGE_DB: {}, KNOWLEDGE_ADMIN_TOKEN: "test-admin-token" });
+  const res = await worker.fetch(request("/api/admin/knowledge/upsert", {
+    body: { record: { id: "x", title: "Tài liệu", body: "Nội dung", approval_status: "approved" } },
+    headers: { Authorization: "Bearer test-admin-token" }
+  }), e.value);
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /Approved health records require source_title/);
+});
