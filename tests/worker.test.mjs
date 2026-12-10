@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+const frontendSource = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const { default: worker } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
@@ -213,4 +214,41 @@ test("D1 migration contains every knowledge field used by the Worker", async () 
   const schemaColumns = [...migration.matchAll(/^\s{2}([a-z_]+)\s+(?:TEXT|INTEGER|REAL|BLOB)\b/gm)].map(match => match[1]);
   assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS health_knowledge"));
   assert.deepEqual(workerFields.filter(field => !schemaColumns.includes(field)), []);
+});
+
+
+test("AI provider failure returns a correlation ID and logs only sanitized diagnostics", async () => {
+  const captured = [];
+  const originalError = console.error;
+  console.error = (...args) => captured.push(args);
+  try {
+    const e = env({
+      AI: {
+        async run() {
+          const error = new Error("sensitive health prompt must not be logged");
+          error.code = 5028;
+          error.status = 410;
+          throw error;
+        }
+      }
+    });
+    const res = await worker.fetch(request("/api/health-assist", { body: validBody, headers: ip }), e.value);
+    const data = await res.json();
+    assert.equal(res.status, 502);
+    assert.match(data.request_id, /^[0-9a-f-]{36}$/i);
+    assert.equal(res.headers.get("X-Request-ID"), data.request_id);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0][0], "HEALTH_AI_GENERATION_FAILED");
+    assert.equal(captured[0][1].requestId, data.request_id);
+    assert.equal(captured[0][1].errorCode, "5028");
+    assert.equal(captured[0][1].httpStatus, 410);
+    assert.equal(JSON.stringify(captured).includes("sensitive health prompt"), false);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test("frontend keeps production as default and routes only explicit api=staging to staging Worker", () => {
+  assert.match(frontendSource, /new URLSearchParams\(window\.location\.search\)\.get\("api"\)/);
+  assert.equal((frontendSource.match(/apiMode==="staging"\?"https:\/\/pi-health-ai-staging\.nguyenminh2290\.workers\.dev":"https:\/\/pi-health-si\.nguyenminh2290\.workers\.dev"/g) || []).length, 2);
 });
