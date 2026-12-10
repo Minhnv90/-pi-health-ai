@@ -15,7 +15,7 @@
 .compact-fold{padding:12px 14px}.compact-fold>section.card{margin-top:10px}.compact-fold>summary{padding:4px 0}.compact-fold[id]{scroll-margin-top:12px}.compact-fold textarea,#healthSourceText{max-width:100%}.compact-primary .result{overflow-wrap:anywhere}
 @media(max-width:480px){.compact-primary,.compact-fold{padding:12px}.compact-hero{padding:12px 14px}.compact-primary button,.compact-fold button{min-height:40px}.compact-caution{margin:8px 0}}
 </style>
-<script src="https://sdk.minepi.com/pi-sdk.js"></script>
+<!-- Pi SDK is loaded asynchronously after the page renders; Web2 must not wait for this network request. -->
 </head>
 <body><main class="wrap">
 <header class="hero compact-hero"><h1>Health SI</h1><p>Sắp xếp triệu chứng và câu hỏi trước khi đi khám.</p></header>
@@ -83,8 +83,58 @@ $("copyHealthChecklist").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText(publicHealthChecklist);setStatus("healthChecklistStatus","Đã sao chép checklist mẫu. Chưa gửi cho ai.")}
   catch(_){$("healthChecklistManual").hidden=false;const field=$("healthChecklistText");field.value=publicHealthChecklist;field.focus();field.select();setStatus("healthChecklistStatus","Không thể sao chép tự động. Hãy sao chép phần mẫu đã chọn.")}
 });
-if(window.Pi){try{Pi.init({version:"2.0",sandbox:new URLSearchParams(window.location.search).get("piSandbox")==="1"})}catch(e){setStatus("piStatus","Không khởi tạo được Pi SDK: "+e.message)}}else{setStatus("piStatus","Không tìm thấy Pi SDK. Hãy mở ứng dụng trong Pi Browser.")}
-$("piLogin").addEventListener("click",async()=>{if(!window.Pi){setStatus("piStatus","Pi SDK chưa sẵn sàng. Hãy mở trong Pi Browser.");return}const endpoint="https://pi-health-ai-staging.nguyenminh2290.workers.dev";try{setStatus("piStatus","Đang xác thực với Pi...");const auth=await Pi.authenticate(["username"]);const response=await fetch(endpoint+"/api/pi/verify",{method:"POST",headers:{"Authorization":"Bearer "+auth.accessToken,"Content-Type":"application/json"}});const data=await response.json();if(!response.ok||!data.verified)throw new Error(data.error||"Không xác minh được tài khoản");piUser=data.user;setStatus("piStatus","Đã xác minh Pi: @"+piUser.username+" · UID được xác thực ở backend.")}catch(e){piUser=null;setStatus("piStatus","Đăng nhập chưa hoàn tất: "+(e.message||e))}});
+const PI_SDK_URL="https://sdk.minepi.com/pi-sdk.js";
+const PI_SDK_TIMEOUT_MS=2500;
+let piSdkLoadPromise=null,piInitPromise=null,piSdkState="loading";
+function loadPiSdk(){
+  if(window.Pi)return Promise.resolve(window.Pi);
+  if(piSdkLoadPromise)return piSdkLoadPromise;
+  piSdkLoadPromise=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src=PI_SDK_URL;script.async=true;script.dataset.piSdk="true";
+    script.onload=()=>window.Pi?resolve(window.Pi):(piSdkLoadPromise=null,reject(new Error("Pi SDK đã tải nhưng không khả dụng.")));
+    script.onerror=()=>{piSdkLoadPromise=null;reject(new Error("Không tải được Pi SDK."));};
+    document.head.appendChild(script);
+  });
+  return piSdkLoadPromise;
+}
+function withTimeout(promise,ms){
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("timeout")),ms);})
+  ]).finally(()=>clearTimeout(timer));
+}
+function initializePiSdk(){
+  if(piInitPromise)return piInitPromise;
+  piInitPromise=loadPiSdk().then(sdk=>{
+    return Promise.resolve(sdk.init({
+      version:"2.0",
+      sandbox:new URLSearchParams(window.location.search).get("piSandbox")==="1"
+    })).then(()=>{piSdkState="ready";return sdk;});
+  }).catch(error=>{
+    piSdkState="error";
+    piInitPromise=null;
+    throw error;
+  });
+  return piInitPromise;
+}
+const piSdkReady=initializePiSdk();
+withTimeout(piSdkReady,PI_SDK_TIMEOUT_MS).then(()=>{
+  setStatus("piStatus","Pi SDK sẵn sàng. Bạn có thể đăng nhập bằng Pi trong Pi Browser.");
+}).catch(error=>{
+  if(error.message==="timeout"){
+    piSdkState="fallback";
+    setStatus("piStatus","Chế độ Web2 đang hoạt động. Ứng dụng không cần chờ Pi SDK; Pi Login khả dụng khi SDK sẵn sàng trong Pi Browser.");
+  }else{
+    piSdkState="fallback";
+    setStatus("piStatus","Chế độ Web2 đang hoạt động. Không thể khởi tạo Pi SDK trên trình duyệt này.");
+  }
+});
+piSdkReady.then(()=>{
+  if(piSdkState==="fallback")setStatus("piStatus","Pi SDK đã sẵn sàng. Bạn có thể thử đăng nhập bằng Pi.");
+}).catch(()=>{});
+$("piLogin").addEventListener("click",async()=>{const endpoint="https://pi-health-ai-staging.nguyenminh2290.workers.dev";try{setStatus("piStatus","Đang kiểm tra Pi SDK...");const sdk=await withTimeout(initializePiSdk(),PI_SDK_TIMEOUT_MS);setStatus("piStatus","Đang xác thực với Pi...");const auth=await sdk.authenticate(["username"]);const response=await fetch(endpoint+"/api/pi/verify",{method:"POST",headers:{"Authorization":"Bearer "+auth.accessToken,"Content-Type":"application/json"}});const data=await response.json();if(!response.ok||!data.verified)throw new Error(data.error||"Không xác minh được tài khoản");piUser=data.user;setStatus("piStatus","Đã xác minh Pi: @"+piUser.username+" · UID được xác thực ở backend.")}catch(e){piUser=null;setStatus("piStatus",e.message==="timeout"?"Pi SDK chưa sẵn sàng. Bạn vẫn có thể tiếp tục sử dụng các chức năng Web2. Hãy thử lại trong Pi Browser.":"Đăng nhập chưa hoàn tất: "+(e.message||e))}});
 $("piLogout").addEventListener("click",()=>{piUser=null;setStatus("piStatus","Đã xóa tên người dùng khỏi giao diện. Để thu hồi quyền ứng dụng, hãy quản lý trong Pi Wallet.")});
 $("saveLog").addEventListener("click",()=>{const data={...readLogFields(),updatedAt:new Date().toISOString()};try{localStorage.setItem("health-si-log",JSON.stringify(data));setStatus("logStatus","Đã lưu trên thiết bị này lúc "+new Date().toLocaleString("vi-VN")+".")}catch(e){setStatus("logStatus","Không thể lưu trên thiết bị.")}});
 $("clearLog").addEventListener("click",()=>{localStorage.removeItem("health-si-log");logFields.forEach(id=>$(id).value="");resetSummary();setStatus("logStatus","Đã xóa dữ liệu cục bộ.")});
