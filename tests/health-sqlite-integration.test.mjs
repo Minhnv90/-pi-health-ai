@@ -142,6 +142,15 @@ test("real SQLite worker runtime enforces submit → review → RAG eligibility 
   try {
     applyMigrations(db);
 
+    // Simulate a legacy row that predates reviewer identity and audit events.
+    // Even if a bad manual edit flips rag_enabled, it must remain ineligible.
+    db.prepare(`INSERT INTO health_knowledge
+      (id,title,topic,summary,body,source_title,source_organization,source_url,approval_status,rag_enabled,review_due_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+      "legacy-approved", "Legacy SQLite record", "health", "Legacy SQLite", "Legacy SQLite body",
+      "Legacy source", "Legacy organization", "https://example.org/legacy", "approved", 1, "2099-12-31T23:59:59Z"
+    );
+
     const submitted = await call(db, "/api/admin/knowledge/upsert", { record: sample("approved-record", { review_due_at: "2099-12-31T23:59:59Z" }) }, ADMIN_TOKEN);
     assert.equal(submitted.response.status, 200);
     let row = db.prepare("SELECT * FROM health_knowledge WHERE id = ?").get("approved-record");

@@ -9,9 +9,9 @@ const ADMIN_ID = "submitter-01";
 const REVIEWER_ID = "reviewer-02";
 let testTransitionCounter = 0;
 
-function makeDb(seed = []) {
+function makeDb(seed = [], seedEvents = []) {
   const records = new Map(seed.map(row => [row.id, { version: 1, last_transition_id: null, ...structuredClone(row) }]));
-  const events = new Map();
+  const events = new Map(seedEvents.map(event => [event.transition_id, structuredClone(event)]));
   let calls = 0;
   return {
     records,
@@ -95,11 +95,21 @@ function makeDb(seed = []) {
             async all() {
               calls++;
               assert.match(sql, /approval_status = 'approved' AND rag_enabled = 1/);
+              assert.match(sql, /EXISTS \\(SELECT 1 FROM health_knowledge_review_events/);
               const terms = values.slice(0, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
-              const rows = [...records.values()].filter(row =>
-                row.approval_status === "approved" && row.rag_enabled === 1 && typeof row.review_due_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(row.review_due_at) && new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at && Date.parse(row.review_due_at) > Date.now() &&
-                terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)))
-              );
+              const rows = [...records.values()].filter(row => {
+                const event = events.get(row.last_transition_id);
+                const auditEligible = Boolean(event && row.created_by && row.approved_by && row.approved_at &&
+                  row.review_action === "approve" && row.reviewed_by === row.approved_by && row.reviewed_at &&
+                  event.knowledge_id === row.id && Number(event.record_version) === Number(row.version) &&
+                  event.from_status === "needs_review" && event.to_status === "approved" && event.action === "approve" &&
+                  event.actor_id === row.approved_by && event.author_id === row.created_by && Number(event.rag_enabled) === 1);
+                return row.approval_status === "approved" && row.rag_enabled === 1 && auditEligible &&
+                  typeof row.review_due_at === "string" && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/.test(row.review_due_at) &&
+                  new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at &&
+                  Date.parse(row.review_due_at) > Date.now() &&
+                  terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)));
+              });
               return { results: rows.slice(0, values.at(-1)) };
             }
           };
@@ -266,16 +276,40 @@ test("invalid and repeated review transitions fail closed", async () => {
   assert.equal(db.records.get("one").rag_enabled, 0);
 });
 
-test("RAG retrieval returns only approved records with rag_enabled=1", async () => {
+test("RAG retrieval requires a current independent approval audit event as well as explicit eligibility", async () => {
+  const eligible = sample("eligible", {
+    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID,
+    approved_by: REVIEWER_ID, approved_at: "2026-12-11T00:00:00Z",
+    review_action: "approve", reviewed_by: REVIEWER_ID, reviewed_at: "2026-12-11T00:00:00Z",
+    version: 2, last_transition_id: "eligible-approve"
+  });
+  const audit = {
+    event_id: "event-eligible", knowledge_id: "eligible", transition_id: "eligible-approve",
+    record_version: 2, from_status: "needs_review", to_status: "approved", action: "approve",
+    actor_id: REVIEWER_ID, author_id: ADMIN_ID, reason_code: "SOURCE_VERIFIED", rag_enabled: 1
+  };
   const db = makeDb([
-    sample("eligible", { approval_status: "approved", rag_enabled: 1 }),
+    eligible,
     sample("approved-off", { approval_status: "approved", rag_enabled: 0 }),
     sample("pending-on", { approval_status: "needs_review", rag_enabled: 1 }),
-    sample("rejected-on", { approval_status: "rejected", rag_enabled: 1 })
-  ]);
+    sample("rejected-on", { approval_status: "rejected", rag_enabled: 1 }),
+    sample("legacy-approved-on", { approval_status: "approved", rag_enabled: 1, created_by: null, approved_by: null })
+  ], [audit]);
   const result = await call(db, "/api/knowledge/search", { query: "fever" });
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.data.records.map(row => row.id), ["eligible"]);
+});
+
+test("RAG excludes legacy approved rows even if rag_enabled is accidentally set without a matching audit event", async () => {
+  const legacy = sample("legacy-approved", {
+    approval_status: "approved", rag_enabled: 1, created_by: null, approved_by: null,
+    approved_at: null, review_action: null, reviewed_by: null, reviewed_at: null,
+    version: 1, last_transition_id: null
+  });
+  const db = makeDb([legacy]);
+  const result = await call(db, "/api/knowledge/search", { query: "fever" });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.data.count, 0);
 });
 
 test("upserting an existing approved record resets RAG eligibility but preserves prior review audit", async () => {
