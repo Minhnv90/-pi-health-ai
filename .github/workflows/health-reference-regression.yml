@@ -5,6 +5,7 @@ on:
       - staging/si-handover
       - fix/health-rag-gate-staging-20261204
       - test/health-si-v2-hs01-hs04-20261207
+      - test/health-si-rag-memory-integration-20261211
     paths:
       - 'worker.js'
       - 'wrangler.toml'
@@ -36,4 +37,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-policy-pack.test.mjs
+      - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-policy-pack.test.mjs tests/health-memory.test.mjs
