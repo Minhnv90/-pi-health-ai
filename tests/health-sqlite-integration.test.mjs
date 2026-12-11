@@ -200,6 +200,39 @@ test("real SQLite worker runtime enforces submit → review → RAG eligibility 
   }
 });
 
+test("RAG rejects impossible future calendar dates before SQL LIMIT", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    applyMigrations(db);
+    const insert = db.prepare(`
+      INSERT INTO health_knowledge
+        (id,title,topic,summary,body,source_title,source_organization,source_url,approval_status,rag_enabled,review_due_at,modified_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+    `);
+    for (let i = 0; i < 8; i++) {
+      insert.run(
+        `invalid-future-${i}`, "Starvation deadline record", "health literacy",
+        "Starvation deadline", "Starvation deadline educational body",
+        "Public health guide", "Example health agency", "https://example.org/health",
+        "approved", 1, "2099-02-30T00:00:00Z",
+        `2026-12-11T00:00:0${7 - i}.000Z`
+      );
+    }
+    insert.run(
+      "valid-after-invalids", "Starvation deadline record", "health literacy",
+      "Starvation deadline", "Starvation deadline educational body",
+      "Public health guide", "Example health agency", "https://example.org/health",
+      "approved", 1, "2099-12-31T23:59:59Z", "2026-12-10T00:00:00.000Z"
+    );
+
+    const result = await call(db, "/api/knowledge/search", { query: "starvation" });
+    assert.equal(result.response.status, 200);
+    assert.deepEqual(result.data.records.map(record => record.id), ["valid-after-invalids"]);
+  } finally {
+    db.close();
+  }
+});
+
 test("two competing reviewer requests against separate SQLite connections yield exactly one state transition", async () => {
   const directory = mkdtempSync(join(tmpdir(), "health-si-sqlite-race-"));
   const file = join(directory, "health.sqlite");
