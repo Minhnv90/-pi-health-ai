@@ -95,7 +95,7 @@ function makeDb(seed = [], seedEvents = []) {
             async all() {
               calls++;
               assert.match(sql, /approval_status = 'approved' AND rag_enabled = 1/);
-              assert.match(sql, /EXISTS \\(SELECT 1 FROM health_knowledge_review_events/);
+              assert.ok(sql.includes("EXISTS (SELECT 1 FROM health_knowledge_review_events"));
               const terms = values.slice(0, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
               const rows = [...records.values()].filter(row => {
                 const event = events.get(row.last_transition_id);
