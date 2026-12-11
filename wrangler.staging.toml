@@ -1,9 +1,25 @@
-name = "health-si-staging"
+name = "pi-health-ai-staging"
 main = "worker.js"
 compatibility_date = "2026-11-21"
+
 [vars]
-ALLOWED_ORIGINS = "http://localhost:8788,http://localhost:3000"
+# Local development plus the known HEALTH SI web and Pi Browser origins.
+ALLOWED_ORIGINS = "http://localhost:8788,http://localhost:3000,https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+
 [ai]
 binding = "AI"
-# Bind a dedicated Health SI staging D1 database before remote deployment.
+
+[triggers]
+crons = ["0 */6 * * *"]
+
+# HEALTH SI staging only; these IDs match the dedicated staging resources
+# already declared in wrangler.toml. No PORTWAY or production resources.
+[[d1_databases]]
+binding = "KNOWLEDGE_DB"
+database_name = "health-si-knowledge-staging"
+database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"
+
+[[kv_namespaces]]
+binding = "MEMORY_KV"
+id = "629eb30b9af743fe9d433e348c42149b"

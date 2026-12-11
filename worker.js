@@ -1,3 +1,4 @@
+import { healthPreferenceMemory } from "./modules/health-memory.mjs";
 // Examples illustrate boundaries; they do not replace clinician judgment.
 const RESPONSE_EXAMPLES = `
 Examples (fictional, do not quote them unless relevant):
@@ -95,7 +96,7 @@ async function searchKnowledge(env, question, limit = 5) {
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.rag_enabled = 1) AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
   const binds = [];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
@@ -289,6 +290,55 @@ export default {
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
         return Response.json({ verified: true, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
       } catch { return Response.json({ error: "Could not reach Pi Platform API." }, { status: 502, headers }); }
+    }
+    if (url.pathname === "/api/memory" && request.method === "POST") {
+      const headersNoStore = { ...headers, "Cache-Control": "no-store" };
+      const authorization = request.headers.get("Authorization") || "";
+      if (!authorization.startsWith("Bearer ") || authorization.length < 20 || authorization.length > 8192) {
+        return Response.json({ error: "Verified HEALTH SI account required." }, { status: 401, headers: headersNoStore });
+      }
+      let identity;
+      try {
+        const upstream = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { Authorization: authorization, Accept: "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (upstream.status === 401) return Response.json({ error: "Pi identity rejected." }, { status: 401, headers: headersNoStore });
+        if (!upstream.ok) return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
+        const payload = await upstream.json().catch(() => null);
+        const user = payload?.user || payload;
+        if (typeof user?.uid !== "string" || !user.uid.trim() || user.uid.length > 256) {
+          return Response.json({ error: "Invalid verified identity." }, { status: 502, headers: headersNoStore });
+        }
+        identity = user;
+      } catch {
+        return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
+      }
+      if (!env.MEMORY_KV) return Response.json({ error: "Memory unavailable." }, { status: 503, headers: headersNoStore });
+      let input;
+      try {
+        const raw = await request.text();
+        if (raw.length > 2048) return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
+        input = JSON.parse(raw);
+      } catch {
+        return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
+      }
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
+      }
+      if (input.action !== "delete" && input.consent !== true) {
+        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
+      }
+      try {
+        const result = await healthPreferenceMemory(env, identity.uid, input);
+        return Response.json(result, { headers: headersNoStore });
+      } catch (error) {
+        const message = error instanceof TypeError ? error.message : "Memory operation failed.";
+        const status = error instanceof TypeError ? 400 : 503;
+        return Response.json({ error: message }, { status, headers: headersNoStore });
+      }
     }
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
