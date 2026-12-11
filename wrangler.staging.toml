@@ -1,4 +1,4 @@
-name = "health-si-staging"
+name = "pi-health-ai-staging"
 main = "worker.js"
 compatibility_date = "2026-11-21"
 
