@@ -9,7 +9,9 @@ on:
       - test/health-si-rag-memory-integration-20261211
     paths:
       - 'worker.js'
+      - 'modules/**'
       - 'wrangler.toml'
+      - 'wrangler.staging.toml'
       - 'migrations/**'
       - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
@@ -22,7 +24,9 @@ on:
       - test/health-si-v2-hs01-hs04-20261207
     paths:
       - 'worker.js'
+      - 'modules/**'
       - 'wrangler.toml'
+      - 'wrangler.staging.toml'
       - 'migrations/**'
       - 'tests/**'
       - '.github/workflows/health-reference-regression.yml'
