@@ -105,7 +105,7 @@ function makeDb(seed = [], seedEvents = []) {
                   event.from_status === "needs_review" && event.to_status === "approved" && event.action === "approve" &&
                   event.actor_id === row.approved_by && event.author_id === row.created_by && Number(event.rag_enabled) === 1);
                 return row.approval_status === "approved" && row.rag_enabled === 1 && auditEligible &&
-                  typeof row.review_due_at === "string" && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/.test(row.review_due_at) &&
+                  typeof row.review_due_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(row.review_due_at) &&
                   new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at &&
                   Date.parse(row.review_due_at) > Date.now() &&
                   terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)));
