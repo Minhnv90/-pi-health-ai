@@ -1,3 +1,4 @@
+import { healthPreferenceMemory } from "./modules/health-memory.mjs";
 // Examples illustrate boundaries; they do not replace clinician judgment.
 const RESPONSE_EXAMPLES = `
 Examples (fictional, do not quote them unless relevant):
@@ -289,6 +290,55 @@ export default {
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
         return Response.json({ verified: true, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
       } catch { return Response.json({ error: "Could not reach Pi Platform API." }, { status: 502, headers }); }
+    }
+    if (url.pathname === "/api/memory" && request.method === "POST") {
+      const headersNoStore = { ...headers, "Cache-Control": "no-store" };
+      const authorization = request.headers.get("Authorization") || "";
+      if (!authorization.startsWith("Bearer ") || authorization.length < 20 || authorization.length > 8192) {
+        return Response.json({ error: "Verified HEALTH SI account required." }, { status: 401, headers: headersNoStore });
+      }
+      let identity;
+      try {
+        const upstream = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { Authorization: authorization, Accept: "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (upstream.status === 401) return Response.json({ error: "Pi identity rejected." }, { status: 401, headers: headersNoStore });
+        if (!upstream.ok) return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
+        const payload = await upstream.json().catch(() => null);
+        const user = payload?.user || payload;
+        if (typeof user?.uid !== "string" || !user.uid.trim() || user.uid.length > 256) {
+          return Response.json({ error: "Invalid verified identity." }, { status: 502, headers: headersNoStore });
+        }
+        identity = user;
+      } catch {
+        return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
+      }
+      if (!env.MEMORY_KV) return Response.json({ error: "Memory unavailable." }, { status: 503, headers: headersNoStore });
+      let input;
+      try {
+        const raw = await request.text();
+        if (raw.length > 2048) return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
+        input = JSON.parse(raw);
+      } catch {
+        return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
+      }
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
+      }
+      if (input.action !== "delete" && input.consent !== true) {
+        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
+      }
+      try {
+        const result = await healthPreferenceMemory(env, identity.uid, input);
+        return Response.json(result, { headers: headersNoStore });
+      } catch (error) {
+        const message = error instanceof TypeError ? error.message : "Memory operation failed.";
+        const status = error instanceof TypeError ? 400 : 503;
+        return Response.json({ error: message }, { status, headers: headersNoStore });
+      }
     }
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
