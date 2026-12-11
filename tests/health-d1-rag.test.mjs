@@ -344,13 +344,24 @@ test("upsert refuses to run without a server-side submitter identity", async () 
 });
 
 test("RAG excludes expired, empty, null, and impossible review deadlines", async () => {
+  const current = sample("current", {
+    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID,
+    approved_by: REVIEWER_ID, approved_at: "2026-12-11T00:00:00Z",
+    review_action: "approve", reviewed_by: REVIEWER_ID, reviewed_at: "2026-12-11T00:00:00Z",
+    version: 2, last_transition_id: "current-approve"
+  });
+  const audit = {
+    event_id: "event-current", knowledge_id: "current", transition_id: "current-approve",
+    record_version: 2, from_status: "needs_review", to_status: "approved", action: "approve",
+    actor_id: REVIEWER_ID, author_id: ADMIN_ID, reason_code: "SOURCE_VERIFIED", rag_enabled: 1
+  };
   const db = makeDb([
-    sample("current", { approval_status: "approved", rag_enabled: 1 }),
+    current,
     sample("expired", { approval_status: "approved", rag_enabled: 1, review_due_at: "2000-01-01T00:00:00Z" }),
     sample("empty", { approval_status: "approved", rag_enabled: 1, review_due_at: "" }),
     sample("null", { approval_status: "approved", rag_enabled: 1, review_due_at: null }),
     sample("impossible", { approval_status: "approved", rag_enabled: 1, review_due_at: "2026-02-30T00:00:00Z" })
-  ]);
+  ], [audit]);
   const result = await call(db, "/api/knowledge/search", { query: "fever" });
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.data.records.map(row => row.id), ["current"]);

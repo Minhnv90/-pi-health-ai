@@ -233,6 +233,18 @@ test("RAG rejects impossible future calendar dates before SQL LIMIT", async () =
       "Public health guide", "Example health agency", "https://example.org/health",
       "approved", 1, "2099-12-31T23:59:59Z", "2026-12-10T00:00:00.000Z"
     );
+    db.prepare(`UPDATE health_knowledge SET version=2, last_transition_id=?,
+      created_by=?, approved_by=?, approved_at=?, review_action='approve',
+      reviewed_by=?, reviewed_at=? WHERE id=?`).run(
+      "valid-approve", "sqlite-submitter", "sqlite-reviewer", "2026-12-11T00:00:00Z",
+      "sqlite-reviewer", "2026-12-11T00:00:00Z", "valid-after-invalids"
+    );
+    db.prepare(`INSERT INTO health_knowledge_review_events
+      (event_id,knowledge_id,transition_id,record_version,from_status,to_status,action,actor_id,author_id,reason_code,rag_enabled)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+      "event-valid", "valid-after-invalids", "valid-approve", 2, "needs_review", "approved",
+      "approve", "sqlite-reviewer", "sqlite-submitter", "SOURCE_VERIFIED", 1
+    );
 
     const result = await call(db, "/api/knowledge/search", { query: "starvation" });
     assert.equal(result.response.status, 200);
