@@ -39,3 +39,57 @@ test("HEALTH SI accepted education request returns a non-clinical disclaimer", a
   assert.equal(payload.answer, "Thông tin giáo dục sức khỏe tổng quát.");
   assert.match(payload.disclaimer, /không thay thế tư vấn y tế/);
 });
+
+
+const makeMemoryRequest = (body, token = "Bearer synthetic-pi-token-long-enough") => new Request(
+  "https://health-staging.example/api/memory",
+  { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://minhnv90.github.io", ...(token ? { Authorization: token } : {}) }, body }
+);
+
+test("HEALTH Memory route verifies Pi identity before touching KV", async () => {
+  const originalFetch = globalThis.fetch;
+  let kvCalls = 0;
+  const env = { ...baseEnv(), MEMORY_KV: {
+    get: async () => { kvCalls++; return null; },
+    put: async () => { kvCalls++; },
+    delete: async () => { kvCalls++; }
+  }};
+  try {
+    const response = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "read", consent: true }), ""), env, {});
+    assert.equal(response.status, 401);
+    assert.equal(kvCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("HEALTH Memory route requires consent, verifies UID, and supports scoped deletion", async () => {
+  const originalFetch = globalThis.fetch;
+  const values = new Map();
+  const expiries = new Map();
+  const env = { ...baseEnv(), MEMORY_KV: {
+    get: async (key, type) => { const value = values.get(key); return value === undefined ? null : type === "json" ? JSON.parse(value) : value; },
+    put: async (key, value, options) => { values.set(key, value); expiries.set(key, options?.expirationTtl); },
+    delete: async key => values.delete(key)
+  }};
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, "https://api.minepi.com/v2/me");
+      assert.equal(options.redirect, "manual");
+      return Response.json({ user: { uid: "synthetic-user" } });
+    };
+    const denied = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "save", preferences: { language: "vi" } })), env, {});
+    assert.equal(denied.status, 400);
+    assert.equal(values.size, 0);
+    const saved = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "save", consent: true, preferences: { language: "vi", responseStyle: "brief" } })), env, {});
+    assert.equal(saved.status, 200);
+    assert.equal(expiries.get("health:preferences:v1:synthetic-user"), 2592000);
+    const read = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "read", consent: true })), env, {});
+    assert.deepEqual((await read.json()).preferences, { language: "vi", responseStyle: "brief" });
+    const deleted = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "delete" })), env, {});
+    assert.deepEqual(await deleted.json(), { deleted: true });
+    assert.equal(values.size, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
