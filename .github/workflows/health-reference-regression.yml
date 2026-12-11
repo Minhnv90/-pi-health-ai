@@ -4,6 +4,7 @@ on:
     branches:
       - staging/si-handover
       - fix/health-rag-gate-staging-20261204
+      - fix/health-rag-deadline-sql-limit-20261211
       - test/health-si-v2-hs01-hs04-20261207
       - test/health-si-rag-memory-integration-20261211
     paths:
