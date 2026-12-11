@@ -93,3 +93,33 @@ test("HEALTH Memory route requires consent, verifies UID, and supports scoped de
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("HEALTH Memory rejects invalid and redirected Pi identities without touching KV", async () => {
+  const originalFetch = globalThis.fetch;
+  let kvCalls = 0;
+  const env = { ...baseEnv(), MEMORY_KV: {
+    get: async () => { kvCalls++; return null; },
+    put: async () => { kvCalls++; },
+    delete: async () => { kvCalls++; }
+  }};
+  try {
+    for (const [upstream, expectedStatus] of [
+      [() => new Response("", { status: 401 }), 401],
+      [() => new Response("", { status: 302, headers: { Location: "https://untrusted.example/" } }), 502],
+      [() => Response.json({ user: {} }), 502]
+    ]) {
+      globalThis.fetch = async (url, options) => {
+        assert.equal(url, "https://api.minepi.com/v2/me");
+        assert.equal(options.redirect, "manual");
+        return upstream();
+      };
+      const response = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "read", consent: true })), env, {});
+      assert.equal(response.status, expectedStatus);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(kvCalls, 0);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
