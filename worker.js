@@ -279,7 +279,14 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
     const knowledgeResponse = await handleKnowledge(request, env, headers, url);
     if (knowledgeResponse) return knowledgeResponse;
+    if (url.pathname === "/api/pi/config" && request.method === "GET") {
+      const network = env.PI_APP_NETWORK;
+      if (!["testnet", "mainnet"].includes(network)) return Response.json({ error: "Pi app network is not configured." }, { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
+      return Response.json({ network, sandbox: network === "testnet" }, { headers: { ...headers, "Cache-Control": "no-store" } });
+    }
     if (url.pathname === "/api/pi/verify" && request.method === "POST") {
+      const network = env.PI_APP_NETWORK;
+      if (!["testnet", "mainnet"].includes(network)) return Response.json({ error: "Pi app network is not configured." }, { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20) return Response.json({ error: "Pi access token is required." }, { status: 401, headers });
       try {
@@ -288,7 +295,7 @@ export default {
         const payload = await piResponse.json();
         const user = payload?.user || payload;
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
-        return Response.json({ verified: true, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
+        return Response.json({ verified: true, network, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
       } catch { return Response.json({ error: "Could not reach Pi Platform API." }, { status: 502, headers }); }
     }
     if (url.pathname === "/api/memory" && request.method === "POST") {

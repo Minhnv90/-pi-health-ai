@@ -6,6 +6,7 @@ compatibility_date = "2026-11-21"
 # Local development plus the known HEALTH SI web and Pi Browser origins.
 ALLOWED_ORIGINS = "http://localhost:8788,http://localhost:3000,https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+PI_APP_NETWORK = "testnet"
 
 [ai]
 binding = "AI"

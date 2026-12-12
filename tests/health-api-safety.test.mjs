@@ -196,3 +196,25 @@ test("HEALTH SI applies only allowlisted preferences from a verified Pi identity
     assert.doesNotMatch(systemPrompt,/must-not-pass/);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+test("HEALTH Pi config endpoint returns an authoritative Testnet sandbox setting", async () => {
+  const request = new Request("https://health-staging.example/api/pi/config", { headers: { Origin: "https://minhnv90.github.io" } });
+  const response = await worker.fetch(request, { ...baseEnv(), PI_APP_NETWORK: "testnet" }, {});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { network: "testnet", sandbox: true });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("HEALTH Pi config and verification fail closed when the network is not configured", async () => {
+  const configRequest = new Request("https://health-staging.example/api/pi/config", { headers: { Origin: "https://minhnv90.github.io" } });
+  const config = await worker.fetch(configRequest, baseEnv(), {});
+  assert.equal(config.status, 503);
+  let upstreamCalls = 0;
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { upstreamCalls++; return Response.json({ user: { uid: "synthetic" } }); };
+    const verify = await worker.fetch(new Request("https://health-staging.example/api/pi/verify", { method: "POST", headers: { Origin: "https://minhnv90.github.io", Authorization: "Bearer synthetic-pi-token-long-enough" } }), baseEnv(), {});
+    assert.equal(verify.status, 503);
+    assert.equal(upstreamCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
