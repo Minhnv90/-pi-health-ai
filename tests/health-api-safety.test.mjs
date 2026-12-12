@@ -4,13 +4,35 @@ import worker from "../worker.js";
 
 const makeRequest = (body, origin = "https://minhnv90.github.io") => new Request(
   "https://health-staging.example/api/health-assist",
-  { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body }
+  { method: "POST", headers: { "Content-Type": "application/json", Origin: origin, "CF-Connecting-IP": "203.0.113.10" }, body }
 );
 const baseEnv = () => ({
   ALLOWED_ORIGINS: "https://minhnv90.github.io",
   AI_MODEL: "test-model",
+  AI_RATE_LIMITER: { limit: async () => ({ success: true }) },
   AI: { run: async () => ({ response: "Thông tin giáo dục sức khỏe tổng quát." }) },
   KNOWLEDGE_DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) }
+});
+
+
+test("HEALTH SI fails closed when rate limiter is missing", async () => {
+  let aiCalls=0; const env=baseEnv(); env.AI_RATE_LIMITER=undefined; env.AI.run=async()=>{aiCalls++;return {response:"unexpected"}};
+  const response=await worker.fetch(makeRequest(JSON.stringify({question:"Giấc ngủ là gì?",consent:true})),env,{});
+  assert.equal(response.status,503); assert.equal((await response.json()).code,"AI_RATE_LIMITER_MISSING"); assert.equal(aiCalls,0);
+});
+test("HEALTH SI stops before AI when the per-IP limiter denies the request", async () => {
+  let limiterCalls=0,aiCalls=0; const env=baseEnv();
+  env.AI_RATE_LIMITER={limit:async({key})=>{limiterCalls++;assert.equal(key,"203.0.113.10");return {success:false}}};
+  env.AI.run=async()=>{aiCalls++;return {response:"unexpected"}};
+  const response=await worker.fetch(makeRequest(JSON.stringify({question:"Giấc ngủ là gì?",consent:true})),env,{});
+  assert.equal(response.status,429);assert.equal(response.headers.get("Retry-After"),"60");assert.equal(limiterCalls,1);assert.equal(aiCalls,0);
+});
+test("HEALTH SI rejects JSON null and arrays before AI", async () => {
+  for(const body of ["null","[]"]){
+    let aiCalls=0;const env=baseEnv();env.AI.run=async()=>{aiCalls++;return {response:"unexpected"}};
+    const response=await worker.fetch(makeRequest(body),env,{});
+    assert.equal(response.status,400);assert.equal(aiCalls,0);
+  }
 });
 
 test("HEALTH SI rejects absent consent before invoking AI", async () => {
