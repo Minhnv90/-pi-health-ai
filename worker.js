@@ -276,11 +276,16 @@ export default {
       const rateLimiterConfigured = typeof env.AI_RATE_LIMITER?.limit === "function";
       const piNetwork = ["testnet", "mainnet"].includes(env.PI_APP_NETWORK) ? env.PI_APP_NETWORK : "unconfigured";
       let knowledgeSchemaReady = false;
+      let knowledgeReviewSchemaReady = false;
       if (env.KNOWLEDGE_DB) {
         try {
           await env.KNOWLEDGE_DB.prepare("SELECT 1 FROM health_knowledge LIMIT 1").first();
           knowledgeSchemaReady = true;
         } catch { knowledgeSchemaReady = false; }
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT 1 FROM health_knowledge_review_events LIMIT 1").first();
+          knowledgeReviewSchemaReady = true;
+        } catch { knowledgeReviewSchemaReady = false; }
       }
       let memoryKvReadable = false;
       if (env.MEMORY_KV) {
@@ -294,6 +299,7 @@ export default {
         rate_limiter: rateLimiterConfigured,
         knowledge_db_binding: Boolean(env.KNOWLEDGE_DB),
         knowledge_schema: knowledgeSchemaReady,
+        knowledge_review_schema: knowledgeReviewSchemaReady,
         memory_kv_binding: Boolean(env.MEMORY_KV),
         memory_kv_read: memoryKvReadable,
         pi_network_configured: piNetwork !== "unconfigured",
@@ -301,10 +307,10 @@ export default {
       };
       return Response.json({
         service: "Health SI", status: "online", release: RELEASE,
-        ready: aiConfigured && rateLimiterConfigured && knowledgeSchemaReady && memoryKvReadable && piNetwork === "testnet",
+        ready: aiConfigured && rateLimiterConfigured && knowledgeSchemaReady && knowledgeReviewSchemaReady && memoryKvReadable && piNetwork === "testnet",
         ai_configured: aiConfigured, ai_model: env.AI_MODEL || null,
         rate_limiter_configured: rateLimiterConfigured,
-        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady,
+        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady, knowledge_review_schema_ready: knowledgeReviewSchemaReady,
         memory_kv_configured: Boolean(env.MEMORY_KV), memory_kv_readable: memoryKvReadable,
         pi_network: piNetwork, checks,
         missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL", rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB", env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null].filter(Boolean),
