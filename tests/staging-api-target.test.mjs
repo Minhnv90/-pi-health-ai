@@ -18,3 +18,10 @@ test("Pi SDK network comes from the staging Worker, never a URL query parameter"
   assert.match(html, /data\.network!==piConfig\.network/);
   assert.doesNotMatch(html, /piSandbox/);
 });
+
+test("primary and explicit staging Wrangler configs both declare the required staging rate limiter", async () => {
+  for (const path of ["../wrangler.toml", "../wrangler.staging.toml"]) {
+    const config = await readFile(new URL(path, import.meta.url), "utf8");
+    assert.match(config, /\[\[ratelimits\]\][\s\S]*?name\s*=\s*"AI_RATE_LIMITER"[\s\S]*?namespace_id\s*=\s*"2004"[\s\S]*?\[ratelimits\.simple\][\s\S]*?limit\s*=\s*8[\s\S]*?period\s*=\s*60/);
+  }
+});
