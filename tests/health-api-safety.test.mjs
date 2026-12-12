@@ -12,7 +12,7 @@ const baseEnv = () => ({
   AI_MODEL: "test-model",
   AI_RATE_LIMITER: { limit: async () => ({ success: true }) },
   AI: { run: async () => ({ response: "Thông tin giáo dục sức khỏe tổng quát." }) },
-  KNOWLEDGE_DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) }
+  KNOWLEDGE_DB: { prepare: () => ({ first: async () => ({ ok: 1 }), bind: () => ({ all: async () => ({ results: [] }) }) }) }
 });
 
 
@@ -217,4 +217,38 @@ test("HEALTH Pi config and verification fail closed when the network is not conf
     assert.equal(verify.status, 503);
     assert.equal(upstreamCalls, 0);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("HEALTH SI status performs read-only dependency checks and reports Testnet readiness", async () => {
+  const env = {
+    ...baseEnv(),
+    PI_APP_NETWORK: "testnet",
+    MEMORY_KV: { get: async key => { assert.equal(key, "__health_si_status_probe__"); return null; } }
+  };
+  const response = await worker.fetch(new Request("https://health-staging.example/api/status"), env, {});
+  assert.equal(response.status, 200);
+  const status = await response.json();
+  assert.equal(status.ready, true);
+  assert.equal(status.knowledge_schema_ready, true);
+  assert.equal(status.memory_kv_readable, true);
+  assert.equal(status.pi_network, "testnet");
+  assert.deepEqual(status.checks, {
+    ai: true, rate_limiter: true, knowledge_db_binding: true, knowledge_schema: true,
+    memory_kv_binding: true, memory_kv_read: true, pi_network_configured: true, pi_testnet: true
+  });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("HEALTH SI status reports dependency failures without writing data", async () => {
+  const env = { ...baseEnv(), PI_APP_NETWORK: "mainnet", KNOWLEDGE_DB: {
+    prepare: () => ({ first: async () => { throw new Error("missing migration"); } })
+  }, MEMORY_KV: { get: async () => { throw new Error("KV unavailable"); }, put: async () => { throw new Error("must not write"); } } };
+  const response = await worker.fetch(new Request("https://health-staging.example/api/status"), env, {});
+  const status = await response.json();
+  assert.equal(status.ready, false);
+  assert.equal(status.knowledge_schema_ready, false);
+  assert.equal(status.memory_kv_readable, false);
+  assert.equal(status.pi_network, "mainnet");
+  assert.equal(status.checks.pi_testnet, false);
 });
