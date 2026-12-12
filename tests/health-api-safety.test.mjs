@@ -275,3 +275,65 @@ test("HEALTH SI readiness fails when the RAG review audit table is missing", asy
   assert.equal(status.knowledge_review_schema_ready, false);
   assert.equal(status.ready, false);
 });
+
+test("HEALTH SI rejects oversized AI request bodies before invoking the model", async () => {
+  let aiCalls = 0;
+  const env = baseEnv();
+  env.AI.run = async () => { aiCalls++; return { response: "unexpected" }; };
+  const body = JSON.stringify({ question: "x".repeat(9000), consent: true });
+  const response = await worker.fetch(makeRequest(body), env, {});
+  assert.equal(response.status, 413);
+  assert.equal(aiCalls, 0);
+});
+
+test("HEALTH Memory rejects oversized bodies before calling Pi or KV", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0, kvCalls = 0;
+  const env = { ...baseEnv(), MEMORY_KV: {
+    get: async () => { kvCalls++; return null; },
+    put: async () => { kvCalls++; },
+    delete: async () => { kvCalls++; }
+  }};
+  try {
+    globalThis.fetch = async () => { upstreamCalls++; return Response.json({ user: { uid: "synthetic-user" } }); };
+    const response = await worker.fetch(makeMemoryRequest(JSON.stringify({ action: "save", consent: true, preferences: { language: "vi" }, padding: "x".repeat(3000) })), env, {});
+    assert.equal(response.status, 413);
+    assert.equal(upstreamCalls, 0);
+    assert.equal(kvCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("HEALTH Memory rejects invalid action and missing consent before Pi identity lookup", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  try {
+    globalThis.fetch = async () => { upstreamCalls++; throw new Error("should not call Pi"); };
+    for (const body of [
+      { action: "update", consent: true },
+      { action: "read", consent: false }
+    ]) {
+      const response = await worker.fetch(makeMemoryRequest(JSON.stringify(body)), { ...baseEnv(), MEMORY_KV: { get: async () => null } }, {});
+      assert.equal(response.status, 400);
+    }
+    assert.equal(upstreamCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("HEALTH Pi verification never follows redirects and bounds the upstream request", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let optionsSeen;
+    globalThis.fetch = async (_url, options) => {
+      optionsSeen = options;
+      return new Response("", { status: 302, headers: { Location: "https://untrusted.example/" } });
+    };
+    const request = new Request("https://health-staging.example/api/pi/verify", {
+      method: "POST",
+      headers: { Origin: "https://minhnv90.github.io", Authorization: "Bearer synthetic-pi-token-long-enough" }
+    });
+    const response = await worker.fetch(request, { ...baseEnv(), PI_APP_NETWORK: "testnet" }, {});
+    assert.equal(response.status, 502);
+    assert.equal(optionsSeen.redirect, "manual");
+    assert.ok(optionsSeen.signal);
+  } finally { globalThis.fetch = originalFetch; }
+});
