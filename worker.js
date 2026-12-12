@@ -272,7 +272,44 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
-      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), ai_model: env.AI_MODEL || null, rate_limiter_configured: typeof env.AI_RATE_LIMITER?.limit === "function", knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL", typeof env.AI_RATE_LIMITER?.limit === "function" ? null : "AI_RATE_LIMITER"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+      const aiConfigured = Boolean(typeof env.AI?.run === "function" && env.AI_MODEL);
+      const rateLimiterConfigured = typeof env.AI_RATE_LIMITER?.limit === "function";
+      const piNetwork = ["testnet", "mainnet"].includes(env.PI_APP_NETWORK) ? env.PI_APP_NETWORK : "unconfigured";
+      let knowledgeSchemaReady = false;
+      if (env.KNOWLEDGE_DB) {
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT 1 FROM health_knowledge LIMIT 1").first();
+          knowledgeSchemaReady = true;
+        } catch { knowledgeSchemaReady = false; }
+      }
+      let memoryKvReadable = false;
+      if (env.MEMORY_KV) {
+        try {
+          await env.MEMORY_KV.get("__health_si_status_probe__");
+          memoryKvReadable = true;
+        } catch { memoryKvReadable = false; }
+      }
+      const checks = {
+        ai: aiConfigured,
+        rate_limiter: rateLimiterConfigured,
+        knowledge_db_binding: Boolean(env.KNOWLEDGE_DB),
+        knowledge_schema: knowledgeSchemaReady,
+        memory_kv_binding: Boolean(env.MEMORY_KV),
+        memory_kv_read: memoryKvReadable,
+        pi_network_configured: piNetwork !== "unconfigured",
+        pi_testnet: piNetwork === "testnet"
+      };
+      return Response.json({
+        service: "Health SI", status: "online", release: RELEASE,
+        ready: aiConfigured && rateLimiterConfigured && knowledgeSchemaReady && memoryKvReadable && piNetwork === "testnet",
+        ai_configured: aiConfigured, ai_model: env.AI_MODEL || null,
+        rate_limiter_configured: rateLimiterConfigured,
+        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady,
+        memory_kv_configured: Boolean(env.MEMORY_KV), memory_kv_readable: memoryKvReadable,
+        pi_network: piNetwork, checks,
+        missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL", rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB", env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null].filter(Boolean),
+        note: "Read-only dependency checks; AI inference, Pi login and browser E2E are not tested."
+      }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     }
     const headers = cors(request, env);
     if (!headers) return new Response("Origin not allowed", { status: 403 });
