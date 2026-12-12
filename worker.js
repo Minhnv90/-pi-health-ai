@@ -360,8 +360,14 @@ export default {
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20) return Response.json({ error: "Pi access token is required." }, { status: 401, headers });
       try {
-        const piResponse = await fetch("https://api.minepi.com/v2/me", { headers: { "Authorization": authorization, "Accept": "application/json" } });
-        if (!piResponse.ok) return Response.json({ error: "Pi authentication could not be verified." }, { status: 401, headers });
+        const piResponse = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { "Authorization": authorization, "Accept": "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (piResponse.status === 401) return Response.json({ error: "Pi authentication could not be verified." }, { status: 401, headers });
+        if (!piResponse.ok) return Response.json({ error: "Pi identity verification is unavailable." }, { status: 502, headers });
         const payload = await piResponse.json();
         const user = payload?.user || payload;
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
@@ -370,6 +376,17 @@ export default {
     }
     if (url.pathname === "/api/memory" && request.method === "POST") {
       const headersNoStore = { ...headers, "Cache-Control": "no-store" };
+      const parsedMemory = await readJsonLimited(request, 2048);
+      if (parsedMemory.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
+      if (parsedMemory.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
+      const input = parsedMemory.value;
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+          !["read", "save", "delete"].includes(input.action)) {
+        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
+      }
+      if (input.action !== "delete" && input.consent !== true) {
+        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
+      }
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20 || authorization.length > 8192) {
         return Response.json({ error: "Verified HEALTH SI account required." }, { status: 401, headers: headersNoStore });
@@ -394,16 +411,6 @@ export default {
         return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
       }
       if (!env.MEMORY_KV) return Response.json({ error: "Memory unavailable." }, { status: 503, headers: headersNoStore });
-      const parsedMemory = await readJsonLimited(request, 2048);
-      if (parsedMemory.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
-      if (parsedMemory.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
-      const input = parsedMemory.value;
-      if (!input || typeof input !== "object" || Array.isArray(input)) {
-        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
-      }
-      if (input.action !== "delete" && input.consent !== true) {
-        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
-      }
       try {
         const result = await healthPreferenceMemory(env, identity.uid, input);
         return Response.json(result, { headers: headersNoStore });
