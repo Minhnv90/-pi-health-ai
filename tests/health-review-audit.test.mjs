@@ -7,6 +7,7 @@ import worker from "../worker.js";
 const ORIGIN = "https://health-si.synthetic.test";
 const ADMIN_TOKEN = "synthetic-admin-token";
 const REVIEWER_TOKEN = "synthetic-reviewer-token";
+const SEARCH_TOKEN = "synthetic-search-token";
 const ADMIN_ID = "synthetic-author";
 const REVIEWER_ID = "synthetic-reviewer";
 
@@ -17,7 +18,8 @@ function makeDb() {
     "migrations/0002_health_rag_eligibility.sql",
     "migrations/0003_health_review_audit.sql",
     "migrations/0004_health_review_lifecycle.sql",
-    "migrations/0005_health_review_events.sql"
+    "migrations/0005_health_review_events.sql",
+    "migrations/0006_health_submission_events.sql"
   ]) db.exec(readFileSync(file, "utf8"));
   return db;
 }
@@ -68,7 +70,22 @@ function env(db, overrides = {}) {
     KNOWLEDGE_ADMIN_ID: ADMIN_ID,
     KNOWLEDGE_REVIEWER_TOKEN: REVIEWER_TOKEN,
     KNOWLEDGE_REVIEWER_ID: REVIEWER_ID,
+    KNOWLEDGE_SEARCH_TOKEN: SEARCH_TOKEN,
     ...overrides
+  };
+}
+
+function makeRateLimiter(maxRequests = 30) {
+  let calls = 0;
+  const keys = [];
+  return {
+    keys,
+    get calls() { return calls; },
+    async limit({ key }) {
+      calls += 1;
+      keys.push(key);
+      return { success: calls <= maxRequests };
+    }
   };
 }
 
@@ -321,5 +338,186 @@ test("append-only triggers reject UPDATE and DELETE of review events", async () 
     assert.throws(() => db.prepare("UPDATE health_knowledge_review_events SET reason_code='POLICY_VIOLATION'").run(), /append-only/);
     assert.throws(() => db.prepare("DELETE FROM health_knowledge_review_events").run(), /append-only/);
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 1);
+  } finally { db.close(); }
+});
+
+test("H-03 rejects unsafe maximum expected_version before any write", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "version-boundary");
+    for (const expected_version of [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1, 0, -1, 1.5, "1", null]) {
+      const result = await call(db, "/api/admin/knowledge/review", {
+        id: "version-boundary", action: "approve", expected_version,
+        transition_id: "boundary_" + String(expected_version).replace(/[^A-Za-z0-9]/g, "x").slice(0, 20),
+        reason_code: "SOURCE_VERIFIED"
+      });
+      assert.equal(result.response.status, 400);
+    }
+    for (const expected_version of [1, Number.MAX_SAFE_INTEGER - 2, Number.MAX_SAFE_INTEGER - 1]) {
+      const result = await call(db, "/api/admin/knowledge/review", {
+        id: "version-boundary", action: "approve", expected_version,
+        transition_id: "safe_" + String(expected_version),
+        reason_code: "SOURCE_VERIFIED"
+      });
+      assert.equal(result.response.status, expected_version === 1 ? 200 : 409);
+    }
+    assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get("version-boundary").version, 2);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events WHERE knowledge_id=?").get("version-boundary").n, 1);
+  } finally { db.close(); }
+});
+
+test("H-04/H-05 resubmission increments version, writes one immutable event and clears prior review metadata", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "resubmit-lifecycle");
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "resubmit-lifecycle", action: "approve", rag_enabled: true,
+      expected_version: 1, transition_id: "approve_before_resubmit", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approved.response.status, 200);
+    const record = sample("resubmit-lifecycle", { title: "Updated title", body: "Updated synthetic educational text." });
+    record.submission_id = "submission_lifecycle_001";
+    const request = { record, expected_version: 2 };
+    const first = await call(db, "/api/admin/knowledge/upsert", request, ADMIN_TOKEN);
+    assert.equal(first.response.status, 200);
+    assert.equal(first.data.record_version, 3);
+    assert.equal(first.data.resubmitted, true);
+    const row = db.prepare("SELECT title, approval_status, rag_enabled, reviewer, approved_by, approved_at, review_action, reviewed_by, reviewed_at, review_reason, version, last_transition_id, last_submission_id, created_by FROM health_knowledge WHERE id=?").get("resubmit-lifecycle");
+    assert.deepEqual({ ...row }, {
+      title: "Updated title", approval_status: "needs_review", rag_enabled: 0,
+      reviewer: "", approved_by: null, approved_at: null, review_action: null,
+      reviewed_by: null, reviewed_at: null, review_reason: null, version: 3,
+      last_transition_id: null, last_submission_id: "submission_lifecycle_001", created_by: ADMIN_ID
+    });
+    const events = db.prepare("SELECT * FROM health_knowledge_submission_events WHERE knowledge_id=?").all("resubmit-lifecycle");
+    assert.equal(events.length, 1);
+    assert.equal(events[0].record_version, 3);
+    assert.equal(events[0].author_id, ADMIN_ID);
+    const replay = await call(db, "/api/admin/knowledge/upsert", request, ADMIN_TOKEN);
+    assert.equal(replay.response.status, 200);
+    assert.equal(replay.data.idempotent_replay, true);
+    const changedReplay = await call(db, "/api/admin/knowledge/upsert", {
+      record: { ...record, body: "Different payload." }, expected_version: 2
+    }, ADMIN_TOKEN);
+    assert.equal(changedReplay.response.status, 409);
+    assert.equal(db.prepare("SELECT version FROM health_knowledge WHERE id=?").get("resubmit-lifecycle").version, 3);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_submission_events WHERE knowledge_id=?").get("resubmit-lifecycle").n, 1);
+  } finally { db.close(); }
+});
+
+test("H-04 resubmission audit failure rolls back content and version together", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "resubmit-rollback");
+    db.exec("CREATE TRIGGER fail_submission_event BEFORE INSERT ON health_knowledge_submission_events BEGIN SELECT RAISE(ABORT, 'synthetic submission audit failure'); END;");
+    const result = await call(db, "/api/admin/knowledge/upsert", {
+      record: { ...sample("resubmit-rollback", { title: "Must not commit" }), submission_id: "submission_rollback_001" },
+      expected_version: 1
+    }, ADMIN_TOKEN);
+    assert.equal(result.response.status, 503);
+    const row = db.prepare("SELECT title, version, approval_status, rag_enabled, last_submission_id FROM health_knowledge WHERE id=?").get("resubmit-rollback");
+    assert.deepEqual({ ...row }, {
+      title: "Synthetic review record", version: 1, approval_status: "needs_review",
+      rag_enabled: 0, last_submission_id: null
+    });
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_submission_events").get().n, 0);
+  } finally { db.close(); }
+});
+
+test("H-07 replay rejects a changed record author and still accepts an exact author replay", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "author-replay");
+    const request = {
+      id: "author-replay", action: "approve", expected_version: 1,
+      transition_id: "author_replay_001", reason_code: "SOURCE_VERIFIED"
+    };
+    const first = await call(db, "/api/admin/knowledge/review", request);
+    assert.equal(first.response.status, 200);
+    const exact = await call(db, "/api/admin/knowledge/review", request);
+    assert.equal(exact.response.status, 200);
+    assert.equal(exact.data.idempotent_replay, true);
+    db.prepare("UPDATE health_knowledge SET created_by=? WHERE id=?").run("different-author", "author-replay");
+    const changedAuthor = await call(db, "/api/admin/knowledge/review", request);
+    assert.equal(changedAuthor.response.status, 409);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events WHERE transition_id=?").get(request.transition_id).n, 1);
+  } finally { db.close(); }
+});
+
+test("H-06 knowledge search is default-deny, authenticated and rate limited", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "search-approved");
+    await submit(db, "search-not-rag");
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "search-approved", action: "approve", rag_enabled: true,
+      expected_version: 1, transition_id: "search_approve_001", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approved.response.status, 200);
+    const approvedNoRag = await call(db, "/api/admin/knowledge/review", {
+      id: "search-not-rag", action: "approve", rag_enabled: false,
+      expected_version: 1, transition_id: "search_approve_002", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approvedNoRag.response.status, 200);
+
+    const limiter = makeRateLimiter(30);
+    const missing = await call(db, "/api/knowledge/search", { query: "Synthetic" }, null, { SEARCH_RATE_LIMITER: limiter });
+    const wrong = await call(db, "/api/knowledge/search", { query: "Synthetic" }, "wrong-search-token", { SEARCH_RATE_LIMITER: limiter });
+    const reusedAdmin = await call(db, "/api/knowledge/search", { query: "Synthetic" }, ADMIN_TOKEN, { KNOWLEDGE_SEARCH_TOKEN: ADMIN_TOKEN, SEARCH_RATE_LIMITER: limiter });
+    const missingConfig = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { KNOWLEDGE_SEARCH_TOKEN: "" });
+    const noLimiter = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN);
+    assert.equal(missing.response.status, 401);
+    assert.equal(wrong.response.status, 401);
+    assert.equal("records" in missing.data, false);
+    assert.equal("records" in wrong.data, false);
+    assert.equal(reusedAdmin.response.status, 503);
+    assert.equal(missingConfig.response.status, 503);
+    assert.equal(noLimiter.response.status, 503);
+    assert.equal(limiter.calls, 0, "unauthenticated requests must not consume rate-limit quota");
+
+    const valid = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    assert.equal(valid.response.status, 200);
+    assert.equal(valid.data.count, 1);
+    assert.equal(valid.data.records[0].id, "search-approved");
+    assert.equal(valid.data.records[0].approval_status, "approved");
+    assert.equal(valid.data.records[0].rag_enabled, 1);
+    assert.equal(limiter.calls, 1);
+    assert.equal(limiter.keys[0].includes(SEARCH_TOKEN), false, "raw credential must not be used as limiter key");
+  } finally { db.close(); }
+});
+
+test("H-06 returns 429 after the configured limit and never exposes search results", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "rate-limit-approved");
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "rate-limit-approved", action: "approve", rag_enabled: true,
+      expected_version: 1, transition_id: "rate_limit_approve_001", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approved.response.status, 200);
+
+    const limiter = makeRateLimiter(2);
+    const first = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    const second = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    const exceeded = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: limiter });
+    assert.equal(first.response.status, 200);
+    assert.equal(second.response.status, 200);
+    assert.equal(exceeded.response.status, 429);
+    assert.deepEqual(exceeded.data, { error: "Search rate limit exceeded." });
+    assert.equal("records" in exceeded.data, false);
+    assert.equal("count" in exceeded.data, false);
+    assert.equal(limiter.calls, 3);
+    assert.equal(new Set(limiter.keys).size, 1, "same dedicated token must share one rate-limit bucket");
+  } finally { db.close(); }
+});
+
+test("H-06 fails closed when the rate-limit binding errors", async () => {
+  const db = makeDb();
+  try {
+    const brokenLimiter = { async limit() { throw new Error("synthetic limiter unavailable"); } };
+    const result = await call(db, "/api/knowledge/search", { query: "Synthetic" }, SEARCH_TOKEN, { SEARCH_RATE_LIMITER: brokenLimiter });
+    assert.equal(result.response.status, 503);
+    assert.equal("records" in result.data, false);
+    assert.equal("count" in result.data, false);
   } finally { db.close(); }
 });
