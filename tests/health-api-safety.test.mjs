@@ -231,10 +231,11 @@ test("HEALTH SI status performs read-only dependency checks and reports Testnet 
   const status = await response.json();
   assert.equal(status.ready, true);
   assert.equal(status.knowledge_schema_ready, true);
+  assert.equal(status.knowledge_review_schema_ready, true);
   assert.equal(status.memory_kv_readable, true);
   assert.equal(status.pi_network, "testnet");
   assert.deepEqual(status.checks, {
-    ai: true, rate_limiter: true, knowledge_db_binding: true, knowledge_schema: true,
+    ai: true, rate_limiter: true, knowledge_db_binding: true, knowledge_schema: true, knowledge_review_schema: true,
     memory_kv_binding: true, memory_kv_read: true, pi_network_configured: true, pi_testnet: true
   });
   assert.equal(response.headers.get("cache-control"), "no-store");
@@ -251,4 +252,26 @@ test("HEALTH SI status reports dependency failures without writing data", async 
   assert.equal(status.memory_kv_readable, false);
   assert.equal(status.pi_network, "mainnet");
   assert.equal(status.checks.pi_testnet, false);
+});
+
+
+test("HEALTH SI readiness fails when the RAG review audit table is missing", async () => {
+  const env = {
+    ...baseEnv(),
+    PI_APP_NETWORK: "testnet",
+    KNOWLEDGE_DB: {
+      prepare(sql) {
+        return { first: async () => {
+          if (sql.includes("health_knowledge_review_events")) throw new Error("review audit migration missing");
+          return { ok: 1 };
+        } };
+      }
+    },
+    MEMORY_KV: { get: async () => null }
+  };
+  const response = await worker.fetch(new Request("https://health-staging.example/api/status"), env, {});
+  const status = await response.json();
+  assert.equal(status.knowledge_schema_ready, true);
+  assert.equal(status.knowledge_review_schema_ready, false);
+  assert.equal(status.ready, false);
 });
