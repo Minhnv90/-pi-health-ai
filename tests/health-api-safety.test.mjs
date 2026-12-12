@@ -10,6 +10,10 @@ const makeRequest = (body, origin = "https://minhnv90.github.io") => new Request
 const baseEnv = () => ({
   ALLOWED_ORIGINS: "https://minhnv90.github.io",
   AI_MODEL: "test-model",
+  KNOWLEDGE_ADMIN_TOKEN: "synthetic-admin-token",
+  KNOWLEDGE_ADMIN_ID: "synthetic-ingester",
+  KNOWLEDGE_REVIEWER_TOKEN: "synthetic-reviewer-token",
+  KNOWLEDGE_REVIEWER_ID: "synthetic-reviewer",
   AI_RATE_LIMITER: { limit: async () => ({ success: true }) },
   AI: { run: async () => ({ response: "Thông tin giáo dục sức khỏe tổng quát." }) },
   KNOWLEDGE_DB: { prepare: () => ({ first: async () => ({ ok: 1 }), bind: () => ({ all: async () => ({ results: [] }) }) }) }
@@ -236,6 +240,7 @@ test("HEALTH SI status performs read-only dependency checks and reports Testnet 
   assert.equal(status.pi_network, "testnet");
   assert.deepEqual(status.checks, {
     ai: true, rate_limiter: true, knowledge_db_binding: true, knowledge_schema: true, knowledge_review_schema: true,
+    knowledge_review_guard_schema: true, knowledge_ingest_configured: true, knowledge_review_configured: true,
     memory_kv_binding: true, memory_kv_read: true, pi_network_configured: true, pi_testnet: true
   });
   assert.equal(response.headers.get("cache-control"), "no-store");
@@ -336,4 +341,35 @@ test("HEALTH Pi verification never follows redirects and bounds the upstream req
     assert.equal(optionsSeen.redirect, "manual");
     assert.ok(optionsSeen.signal);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("HEALTH SI readiness fails closed when the review batch guard or independent reviewer config is missing", async () => {
+  const base = {
+    ...baseEnv(),
+    PI_APP_NETWORK: "testnet",
+    MEMORY_KV: { get: async () => null }
+  };
+  const missingGuard = {
+    ...base,
+    KNOWLEDGE_DB: {
+      prepare(sql) {
+        return { first: async () => {
+          if (sql.includes("health_knowledge_review_batch_guard")) throw new Error("review batch guard missing");
+          return { ok: 1 };
+        } };
+      }
+    }
+  };
+  const guardResponse = await worker.fetch(new Request("https://health-staging.example/api/status"), missingGuard, {});
+  const guardStatus = await guardResponse.json();
+  assert.equal(guardStatus.knowledge_review_guard_schema_ready, false);
+  assert.ok(guardStatus.missing_schema.includes("health_knowledge_review_batch_guard"));
+  assert.equal(guardStatus.ready, false);
+
+  const noReviewer = { ...base, KNOWLEDGE_REVIEWER_TOKEN: undefined };
+  const reviewerResponse = await worker.fetch(new Request("https://health-staging.example/api/status"), noReviewer, {});
+  const reviewerStatus = await reviewerResponse.json();
+  assert.equal(reviewerStatus.knowledge_review_configured, false);
+  assert.ok(reviewerStatus.missing_config.some(item => item.includes("KNOWLEDGE_REVIEWER_TOKEN")));
+  assert.equal(reviewerStatus.ready, false);
 });
