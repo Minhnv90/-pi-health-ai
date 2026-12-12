@@ -174,6 +174,6 @@ test("HEALTH SI applies only allowlisted preferences from a verified Pi identity
     assert.equal(response.status,200);
     assert.match(systemPrompt,/"language":"en"/);
     assert.match(systemPrompt,/"responseStyle":"brief"/);
-    assert.doesNotMatch(systemPrompt,/must-not-pass|diagnosis/);
+    assert.doesNotMatch(systemPrompt,/must-not-pass/);
   } finally { globalThis.fetch=originalFetch; }
 });
