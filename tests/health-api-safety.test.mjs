@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import worker from "../worker.js";
 
 const makeRequest = (body, origin = "https://minhnv90.github.io") => new Request(
@@ -142,4 +143,14 @@ test("HEALTH Memory rejects invalid and redirected Pi identities without touchin
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("HEALTH SI frontend Memory script is syntactically valid and does not persist Pi tokens", async () => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+  assert.ok(scripts.length > 0);
+  assert.doesNotThrow(() => new Function(scripts.at(-1)[1]));
+  assert.match(html, /id="health-memory"/);
+  assert.match(html, /Authorization":\s*"Bearer "\s*\+\s*piAccessToken/);
+  assert.doesNotMatch(html, /localStorage\\.(?:setItem|getItem)\\([^)]*piAccessToken/);
 });
