@@ -272,7 +272,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
-      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), ai_model: env.AI_MODEL || null, rate_limiter_configured: typeof env.AI_RATE_LIMITER?.limit === "function", knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL", typeof env.AI_RATE_LIMITER?.limit === "function" ? null : "AI_RATE_LIMITER"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     }
     const headers = cors(request, env);
     if (!headers) return new Response("Origin not allowed", { status: 403 });
@@ -343,6 +343,18 @@ export default {
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
     }
+    // Fail closed before any paid AI call unless the Cloudflare per-IP limiter is available.
+    if (!env.AI_RATE_LIMITER || typeof env.AI_RATE_LIMITER.limit !== "function") {
+      return Response.json({ error: "AI protection is not configured.", code: "AI_RATE_LIMITER_MISSING" }, { status: 503, headers });
+    }
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (!clientIp) return Response.json({ error: "Client network identity is unavailable." }, { status: 503, headers });
+    try {
+      const rateLimit = await env.AI_RATE_LIMITER.limit({ key: clientIp });
+      if (!rateLimit?.success) return Response.json({ error: "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau một phút." }, { status: 429, headers: { ...headers, "Retry-After": "60" } });
+    } catch {
+      return Response.json({ error: "AI protection is temporarily unavailable." }, { status: 503, headers });
+    }
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
@@ -350,6 +362,7 @@ export default {
     try { body = await request.json(); } catch {
       return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
     }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "A JSON object is required." }, { status: 400, headers });
     if (body.consent !== true) return Response.json({ error: "Explicit consent is required." }, { status: 400, headers });
     const question = typeof body.question === "string" ? body.question.trim() : "";
     if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
