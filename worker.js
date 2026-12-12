@@ -392,7 +392,7 @@ export default {
                 .filter(([key, values]) => values.includes(stored[key]))
                 .map(([key]) => [key, stored[key]]));
               if (Object.keys(valid).length) {
-                preferenceContext = "\\n\\nUser-approved presentation preferences (not medical facts): " +
+                preferenceContext = "\n\nUser-approved presentation preferences (not medical facts): " +
                   JSON.stringify(valid) + ". Follow these preferences where appropriate without changing clinical safety rules.";
               }
             }
