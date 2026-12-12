@@ -44,3 +44,24 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-policy-pack.test.mjs tests/health-memory.test.mjs
+
+  health-repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Repeat complete HEALTH SI regression suite 100 times
+        shell: bash
+        run: |
+          set -euo pipefail
+          for iteration in $(seq 1 100); do
+            if ! node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-policy-pack.test.mjs tests/health-memory.test.mjs > /tmp/health-si-regression.log 2>&1; then
+              cat /tmp/health-si-regression.log
+              echo "FAIL: HEALTH SI regression iteration ${iteration}/100"
+              exit 1
+            fi
+          done
+          echo "PASS: complete HEALTH SI regression suite passed 100 consecutive iterations."
