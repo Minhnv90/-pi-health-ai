@@ -17,7 +17,8 @@ function makeDb() {
     "migrations/0002_health_rag_eligibility.sql",
     "migrations/0003_health_review_audit.sql",
     "migrations/0004_health_review_lifecycle.sql",
-    "migrations/0005_health_review_events.sql"
+    "migrations/0005_health_review_events.sql",
+    "migrations/0006_health_guardian_consent.sql"
   ]) db.exec(readFileSync(file, "utf8"));
   return db;
 }
@@ -129,6 +130,50 @@ test("review transition writes version 2 and exactly one immutable audit event",
     assert.equal(events[0].actor_id, REVIEWER_ID);
     assert.equal(events[0].author_id, ADMIN_ID);
     assert.equal(events[0].reason_code, "SOURCE_VERIFIED");
+  } finally { db.close(); }
+});
+
+test("SQLite RAG search excludes expired and malformed dates while allowing blank and future review dates", async () => {
+  const db = makeDb();
+  try {
+    const insert = db.prepare("INSERT INTO health_knowledge (id,title,body,approval_status,rag_enabled,review_due_at) VALUES (?, ?, ?, 'approved', 1, ?)");
+    insert.run("rag-no-expiry", "Fever no expiry", "Fever education", "");
+    insert.run("rag-future", "Fever future", "Fever education", "2099-01-01T00:00:00Z");
+    insert.run("rag-expired", "Fever expired", "Fever education", "2000-01-01T00:00:00Z");
+    insert.run("rag-malformed", "Fever malformed", "Fever education", "not-a-date");
+
+    const result = await call(db, "/api/knowledge/search", { query: "fever" });
+    assert.equal(result.response.status, 200);
+    const ids = result.data.records.map(row => row.id).sort();
+    assert.deepEqual(ids, ["rag-future", "rag-no-expiry"]);
+  } finally { db.close(); }
+});
+
+test("editing an approved record increments version, clears approval, and retains immutable history", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "edit-after-approval");
+    const approved = await call(db, "/api/admin/knowledge/review", {
+      id: "edit-after-approval", action: "approve", rag_enabled: true,
+      expected_version: 1, transition_id: "edit_approve_001", reason_code: "SOURCE_VERIFIED"
+    });
+    assert.equal(approved.response.status, 200);
+
+    const edited = await call(db, "/api/admin/knowledge/upsert", {
+      record: sample("edit-after-approval", { body: "Updated synthetic educational text." })
+    }, ADMIN_TOKEN);
+    assert.equal(edited.response.status, 200);
+
+    const row = db.prepare("SELECT approval_status, rag_enabled, version, last_transition_id, reviewer, approved_by, approved_at, review_action, reviewed_by, reviewed_at, review_reason FROM health_knowledge WHERE id=?").get("edit-after-approval");
+    assert.deepEqual({ ...row }, {
+      approval_status: "needs_review", rag_enabled: 0, version: 3, last_transition_id: null,
+      reviewer: "", approved_by: null, approved_at: null, review_action: null,
+      reviewed_by: null, reviewed_at: null, review_reason: null
+    });
+    const events = db.prepare("SELECT record_version, transition_id, action FROM health_knowledge_review_events WHERE knowledge_id=?").all("edit-after-approval");
+    assert.deepEqual(events.map(event => ({ ...event })), [
+      { record_version: 2, transition_id: "edit_approve_001", action: "approve" }
+    ]);
   } finally { db.close(); }
 });
 
