@@ -301,18 +301,29 @@ export default {
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
       const aiConfigured = Boolean(typeof env.AI?.run === "function" && env.AI_MODEL);
       const rateLimiterConfigured = typeof env.AI_RATE_LIMITER?.limit === "function";
+      const knowledgeIngestConfigured = Boolean(env.KNOWLEDGE_ADMIN_TOKEN && env.KNOWLEDGE_ADMIN_ID);
+      const knowledgeReviewConfigured = Boolean(
+        env.KNOWLEDGE_REVIEWER_TOKEN && env.KNOWLEDGE_REVIEWER_ID && env.KNOWLEDGE_ADMIN_ID &&
+        env.KNOWLEDGE_REVIEWER_ID !== env.KNOWLEDGE_ADMIN_ID &&
+        env.KNOWLEDGE_REVIEWER_TOKEN !== env.KNOWLEDGE_ADMIN_TOKEN
+      );
       const piNetwork = ["testnet", "mainnet"].includes(env.PI_APP_NETWORK) ? env.PI_APP_NETWORK : "unconfigured";
       let knowledgeSchemaReady = false;
       let knowledgeReviewSchemaReady = false;
+      let knowledgeReviewGuardSchemaReady = false;
       if (env.KNOWLEDGE_DB) {
         try {
-          await env.KNOWLEDGE_DB.prepare("SELECT 1 FROM health_knowledge LIMIT 1").first();
+          await env.KNOWLEDGE_DB.prepare("SELECT id, approval_status, rag_enabled, created_by, approved_by, approved_at, review_action, reviewed_by, reviewed_at, last_transition_id, version, review_due_at FROM health_knowledge LIMIT 1").first();
           knowledgeSchemaReady = true;
         } catch { knowledgeSchemaReady = false; }
         try {
-          await env.KNOWLEDGE_DB.prepare("SELECT 1 FROM health_knowledge_review_events LIMIT 1").first();
+          await env.KNOWLEDGE_DB.prepare("SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, rag_enabled FROM health_knowledge_review_events LIMIT 1").first();
           knowledgeReviewSchemaReady = true;
         } catch { knowledgeReviewSchemaReady = false; }
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT guard_id FROM health_knowledge_review_batch_guard LIMIT 1").first();
+          knowledgeReviewGuardSchemaReady = true;
+        } catch { knowledgeReviewGuardSchemaReady = false; }
       }
       let memoryKvReadable = false;
       if (env.MEMORY_KV) {
@@ -327,6 +338,9 @@ export default {
         knowledge_db_binding: Boolean(env.KNOWLEDGE_DB),
         knowledge_schema: knowledgeSchemaReady,
         knowledge_review_schema: knowledgeReviewSchemaReady,
+        knowledge_review_guard_schema: knowledgeReviewGuardSchemaReady,
+        knowledge_ingest_configured: knowledgeIngestConfigured,
+        knowledge_review_configured: knowledgeReviewConfigured,
         memory_kv_binding: Boolean(env.MEMORY_KV),
         memory_kv_read: memoryKvReadable,
         pi_network_configured: piNetwork !== "unconfigured",
@@ -334,13 +348,27 @@ export default {
       };
       return Response.json({
         service: "Health SI", status: "online", release: RELEASE,
-        ready: aiConfigured && rateLimiterConfigured && knowledgeSchemaReady && knowledgeReviewSchemaReady && memoryKvReadable && piNetwork === "testnet",
+        ready: aiConfigured && rateLimiterConfigured && knowledgeIngestConfigured && knowledgeReviewConfigured &&
+          knowledgeSchemaReady && knowledgeReviewSchemaReady && knowledgeReviewGuardSchemaReady && memoryKvReadable && piNetwork === "testnet",
         ai_configured: aiConfigured, ai_model: env.AI_MODEL || null,
         rate_limiter_configured: rateLimiterConfigured,
-        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady, knowledge_review_schema_ready: knowledgeReviewSchemaReady,
+        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady,
+        knowledge_review_schema_ready: knowledgeReviewSchemaReady, knowledge_review_guard_schema_ready: knowledgeReviewGuardSchemaReady,
+        knowledge_ingest_configured: knowledgeIngestConfigured, knowledge_review_configured: knowledgeReviewConfigured,
         memory_kv_configured: Boolean(env.MEMORY_KV), memory_kv_readable: memoryKvReadable,
         pi_network: piNetwork, checks,
-        missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL", rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB", env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null].filter(Boolean),
+        missing_config: [
+          typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL",
+          rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB",
+          env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null,
+          knowledgeIngestConfigured ? null : "KNOWLEDGE_ADMIN_TOKEN/KNOWLEDGE_ADMIN_ID",
+          knowledgeReviewConfigured ? null : "KNOWLEDGE_REVIEWER_TOKEN/KNOWLEDGE_REVIEWER_ID (distinct from admin)"
+        ].filter(Boolean),
+        missing_schema: [
+          knowledgeSchemaReady ? null : "health_knowledge",
+          knowledgeReviewSchemaReady ? null : "health_knowledge_review_events",
+          knowledgeReviewGuardSchemaReady ? null : "health_knowledge_review_batch_guard"
+        ].filter(Boolean),
         note: "Read-only dependency checks; AI inference, Pi login and browser E2E are not tested."
       }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     }
