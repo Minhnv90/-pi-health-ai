@@ -154,3 +154,26 @@ test("HEALTH SI frontend Memory script is syntactically valid and does not persi
   assert.match(html, /Authorization":\s*"Bearer "\s*\+\s*piAccessToken/);
   assert.doesNotMatch(html, /localStorage\\.(?:setItem|getItem)\\([^)]*piAccessToken/);
 });
+
+test("HEALTH SI applies only allowlisted preferences from a verified Pi identity", async () => {
+  const originalFetch=globalThis.fetch; let systemPrompt="";
+  const env=baseEnv();
+  env.MEMORY_KV={get:async(key,type)=>{assert.equal(key,"health:preferences:v1:synthetic-user");assert.equal(type,"json");return {language:"en",responseStyle:"brief",units:"metric",diagnosis:"must-not-pass"}}};
+  env.AI.run=async(_model,options)=>{systemPrompt=options.messages[0].content;return {response:"General educational answer."}};
+  try{
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(url,"https://api.minepi.com/v2/me");
+      assert.equal(options.redirect,"manual");
+      return Response.json({user:{uid:"synthetic-user"}});
+    };
+    const request=new Request("https://health-staging.example/api/health-assist",{
+      method:"POST",headers:{"Content-Type":"application/json",Origin:"https://minhnv90.github.io","CF-Connecting-IP":"203.0.113.10",Authorization:"Bearer synthetic-pi-token-long-enough"},
+      body:JSON.stringify({question:"Giấc ngủ là gì?",consent:true})
+    });
+    const response=await worker.fetch(request,env,{});
+    assert.equal(response.status,200);
+    assert.match(systemPrompt,/"language":"en"/);
+    assert.match(systemPrompt,/"responseStyle":"brief"/);
+    assert.doesNotMatch(systemPrompt,/must-not-pass|diagnosis/);
+  } finally { globalThis.fetch=originalFetch; }
+});
