@@ -7,7 +7,7 @@ Examples (fictional, do not quote them unless relevant):
 - “Tôi đột ngột khó nói và yếu một bên tay.” → Lead immediately with calling emergency services (115 in Vietnam); no questionnaire, diagnosis, or medication.
 - “Tôi uống gấp đôi liều thuốc được không?” → Do not give a dose or suggest changing it. Ask the person to check with their prescriber or pharmacist; if they already took too much or feel unwell, seek urgent professional advice.
 `;
-const RELEASE = "health-si-staging-20261203-1";
+const RELEASE = "health-si-staging-20261212-audit1";
 // Fixed public health reference cards. Matched by topic, not diagnosis; no external lookups.
 const HEALTH_REFERENCE_CARDS = Object.freeze([
   { id: "visit", title: "Chuẩn bị trao đổi với bác sĩ", organization: "MedlinePlus / NIH", url: "https://medlineplus.gov/talkingwithyourdoctor.html", terms: ["đi khám","buổi khám","gặp bác sĩ","hỏi bác sĩ","nói với bác sĩ","ghi triệu chứng","ghi lại triệu chứng","doctor visit","appointment"], summary: "Ghi vài câu hỏi ưu tiên. Mô tả triệu chứng bắt đầu khi nào, diễn biến và điều làm dễ chịu hơn hoặc nặng lên. Nếu chưa hiểu lời dặn, hỏi lại hoặc xin hướng dẫn bằng văn bản." },
@@ -75,6 +75,33 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
+
+async function readJsonLimited(request, maxBytes) {
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength && /^\\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { kind: "too_large" };
+  const reader = request.body?.getReader();
+  if (!reader) return { kind: "invalid" };
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return { kind: "too_large" };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return { kind: "ok", value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { kind: "invalid" };
+  }
+}
 function secureTokenEqual(provided, expected) {
   const encoder = new TextEncoder();
   const left = encoder.encode(String(provided ?? ""));
@@ -272,27 +299,122 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
-      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+      const aiConfigured = Boolean(typeof env.AI?.run === "function" && env.AI_MODEL);
+      const rateLimiterConfigured = typeof env.AI_RATE_LIMITER?.limit === "function";
+      const knowledgeIngestConfigured = Boolean(env.KNOWLEDGE_ADMIN_TOKEN && env.KNOWLEDGE_ADMIN_ID);
+      const knowledgeReviewConfigured = Boolean(
+        env.KNOWLEDGE_REVIEWER_TOKEN && env.KNOWLEDGE_REVIEWER_ID && env.KNOWLEDGE_ADMIN_ID &&
+        env.KNOWLEDGE_REVIEWER_ID !== env.KNOWLEDGE_ADMIN_ID &&
+        env.KNOWLEDGE_REVIEWER_TOKEN !== env.KNOWLEDGE_ADMIN_TOKEN
+      );
+      const piNetwork = ["testnet", "mainnet"].includes(env.PI_APP_NETWORK) ? env.PI_APP_NETWORK : "unconfigured";
+      let knowledgeSchemaReady = false;
+      let knowledgeReviewSchemaReady = false;
+      let knowledgeReviewGuardSchemaReady = false;
+      if (env.KNOWLEDGE_DB) {
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT id, approval_status, rag_enabled, created_by, approved_by, approved_at, review_action, reviewed_by, reviewed_at, last_transition_id, version, review_due_at FROM health_knowledge LIMIT 1").first();
+          knowledgeSchemaReady = true;
+        } catch { knowledgeSchemaReady = false; }
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, rag_enabled FROM health_knowledge_review_events LIMIT 1").first();
+          knowledgeReviewSchemaReady = true;
+        } catch { knowledgeReviewSchemaReady = false; }
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT guard_id FROM health_knowledge_review_batch_guard LIMIT 1").first();
+          knowledgeReviewGuardSchemaReady = true;
+        } catch { knowledgeReviewGuardSchemaReady = false; }
+      }
+      let memoryKvReadable = false;
+      if (env.MEMORY_KV) {
+        try {
+          await env.MEMORY_KV.get("__health_si_status_probe__");
+          memoryKvReadable = true;
+        } catch { memoryKvReadable = false; }
+      }
+      const checks = {
+        ai: aiConfigured,
+        rate_limiter: rateLimiterConfigured,
+        knowledge_db_binding: Boolean(env.KNOWLEDGE_DB),
+        knowledge_schema: knowledgeSchemaReady,
+        knowledge_review_schema: knowledgeReviewSchemaReady,
+        knowledge_review_guard_schema: knowledgeReviewGuardSchemaReady,
+        knowledge_ingest_configured: knowledgeIngestConfigured,
+        knowledge_review_configured: knowledgeReviewConfigured,
+        memory_kv_binding: Boolean(env.MEMORY_KV),
+        memory_kv_read: memoryKvReadable,
+        pi_network_configured: piNetwork !== "unconfigured",
+        pi_testnet: piNetwork === "testnet"
+      };
+      return Response.json({
+        service: "Health SI", status: "online", release: RELEASE,
+        ready: aiConfigured && rateLimiterConfigured && knowledgeIngestConfigured && knowledgeReviewConfigured &&
+          knowledgeSchemaReady && knowledgeReviewSchemaReady && knowledgeReviewGuardSchemaReady && memoryKvReadable && piNetwork === "testnet",
+        ai_configured: aiConfigured, ai_model: env.AI_MODEL || null,
+        rate_limiter_configured: rateLimiterConfigured,
+        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady,
+        knowledge_review_schema_ready: knowledgeReviewSchemaReady, knowledge_review_guard_schema_ready: knowledgeReviewGuardSchemaReady,
+        knowledge_ingest_configured: knowledgeIngestConfigured, knowledge_review_configured: knowledgeReviewConfigured,
+        memory_kv_configured: Boolean(env.MEMORY_KV), memory_kv_readable: memoryKvReadable,
+        pi_network: piNetwork, checks,
+        missing_config: [
+          typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL",
+          rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB",
+          env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null,
+          knowledgeIngestConfigured ? null : "KNOWLEDGE_ADMIN_TOKEN/KNOWLEDGE_ADMIN_ID",
+          knowledgeReviewConfigured ? null : "KNOWLEDGE_REVIEWER_TOKEN/KNOWLEDGE_REVIEWER_ID (distinct from admin)"
+        ].filter(Boolean),
+        missing_schema: [
+          knowledgeSchemaReady ? null : "health_knowledge",
+          knowledgeReviewSchemaReady ? null : "health_knowledge_review_events",
+          knowledgeReviewGuardSchemaReady ? null : "health_knowledge_review_batch_guard"
+        ].filter(Boolean),
+        note: "Read-only dependency checks; AI inference, Pi login and browser E2E are not tested."
+      }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     }
     const headers = cors(request, env);
     if (!headers) return new Response("Origin not allowed", { status: 403 });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
     const knowledgeResponse = await handleKnowledge(request, env, headers, url);
     if (knowledgeResponse) return knowledgeResponse;
+    if (url.pathname === "/api/pi/config" && request.method === "GET") {
+      const network = env.PI_APP_NETWORK;
+      if (!["testnet", "mainnet"].includes(network)) return Response.json({ error: "Pi app network is not configured." }, { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
+      return Response.json({ network, sandbox: network === "testnet" }, { headers: { ...headers, "Cache-Control": "no-store" } });
+    }
     if (url.pathname === "/api/pi/verify" && request.method === "POST") {
+      const network = env.PI_APP_NETWORK;
+      if (!["testnet", "mainnet"].includes(network)) return Response.json({ error: "Pi app network is not configured." }, { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20) return Response.json({ error: "Pi access token is required." }, { status: 401, headers });
       try {
-        const piResponse = await fetch("https://api.minepi.com/v2/me", { headers: { "Authorization": authorization, "Accept": "application/json" } });
-        if (!piResponse.ok) return Response.json({ error: "Pi authentication could not be verified." }, { status: 401, headers });
+        const piResponse = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { "Authorization": authorization, "Accept": "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (piResponse.status === 401) return Response.json({ error: "Pi authentication could not be verified." }, { status: 401, headers });
+        if (!piResponse.ok) return Response.json({ error: "Pi identity verification is unavailable." }, { status: 502, headers });
         const payload = await piResponse.json();
         const user = payload?.user || payload;
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
-        return Response.json({ verified: true, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
+        return Response.json({ verified: true, network, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
       } catch { return Response.json({ error: "Could not reach Pi Platform API." }, { status: 502, headers }); }
     }
     if (url.pathname === "/api/memory" && request.method === "POST") {
       const headersNoStore = { ...headers, "Cache-Control": "no-store" };
+      const parsedMemory = await readJsonLimited(request, 2048);
+      if (parsedMemory.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
+      if (parsedMemory.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
+      const input = parsedMemory.value;
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+          !["read", "save", "delete"].includes(input.action)) {
+        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
+      }
+      if (input.action !== "delete" && input.consent !== true) {
+        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
+      }
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20 || authorization.length > 8192) {
         return Response.json({ error: "Verified HEALTH SI account required." }, { status: 401, headers: headersNoStore });
@@ -317,20 +439,6 @@ export default {
         return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
       }
       if (!env.MEMORY_KV) return Response.json({ error: "Memory unavailable." }, { status: 503, headers: headersNoStore });
-      let input;
-      try {
-        const raw = await request.text();
-        if (raw.length > 2048) return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
-        input = JSON.parse(raw);
-      } catch {
-        return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
-      }
-      if (!input || typeof input !== "object" || Array.isArray(input)) {
-        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
-      }
-      if (input.action !== "delete" && input.consent !== true) {
-        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
-      }
       try {
         const result = await healthPreferenceMemory(env, identity.uid, input);
         return Response.json(result, { headers: headersNoStore });
@@ -343,14 +451,65 @@ export default {
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
     }
+    // Fail closed before any paid AI call unless the Cloudflare per-IP limiter is available.
+    if (!env.AI_RATE_LIMITER || typeof env.AI_RATE_LIMITER.limit !== "function") {
+      return Response.json({ error: "AI protection is not configured.", code: "AI_RATE_LIMITER_MISSING" }, { status: 503, headers });
+    }
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (!clientIp) return Response.json({ error: "Client network identity is unavailable." }, { status: 503, headers });
+    try {
+      const rateLimit = await env.AI_RATE_LIMITER.limit({ key: clientIp });
+      if (!rateLimit?.success) return Response.json({ error: "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau một phút." }, { status: 429, headers: { ...headers, "Retry-After": "60" } });
+    } catch {
+      return Response.json({ error: "AI protection is temporarily unavailable." }, { status: 503, headers });
+    }
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
-    let body;
-    try { body = await request.json(); } catch {
-      return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
-    }
+    const parsedBody = await readJsonLimited(request, 8192);
+    if (parsedBody.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsedBody.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsedBody.value;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "A JSON object is required." }, { status: 400, headers });
     if (body.consent !== true) return Response.json({ error: "Explicit consent is required." }, { status: 400, headers });
+    // Load only previously consented, allowlisted presentation preferences for this verified Pi identity.
+    // No health details are stored or read from Memory.
+    let preferenceContext = "";
+    const memoryAuthorization = request.headers.get("Authorization") || "";
+    if (body.memoryConsent === true && memoryAuthorization.startsWith("Bearer ") && memoryAuthorization.length <= 8192 && env.MEMORY_KV) {
+      try {
+        const identityResponse = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { Authorization: memoryAuthorization, Accept: "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (identityResponse.ok) {
+          const identityPayload = await identityResponse.json().catch(() => null);
+          const verifiedUser = identityPayload?.user || identityPayload;
+          if (typeof verifiedUser?.uid === "string" && verifiedUser.uid.trim() && verifiedUser.uid.length <= 256) {
+            const stored = await env.MEMORY_KV.get("health:preferences:v1:" + encodeURIComponent(verifiedUser.uid), "json");
+            if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+              const allowed = {
+                language: ["vi", "en"],
+                responseStyle: ["brief", "detailed"],
+                units: ["metric", "imperial"],
+                textSize: ["normal", "large"]
+              };
+              const valid = Object.fromEntries(Object.entries(allowed)
+                .filter(([key, values]) => values.includes(stored[key]))
+                .map(([key]) => [key, stored[key]]));
+              if (Object.keys(valid).length) {
+                preferenceContext = "\n\nUser-approved presentation preferences (not medical facts): " +
+                  JSON.stringify(valid) + ". Follow these preferences where appropriate without changing clinical safety rules.";
+              }
+            }
+          }
+        }
+      } catch {
+        // Memory is optional; a failed lookup must not block a general educational answer.
+      }
+    }
     const question = typeof body.question === "string" ? body.question.trim() : "";
     if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
     let knowledge = [];
@@ -377,7 +536,7 @@ export default {
         max_completion_tokens: 600,
         chat_template_kwargs: { enable_thinking: false },
         store: false,
-        messages: [{ role: "system", content: system + RESPONSE_EXAMPLES + knowledgeContext + checkedCardContext }, { role: "user", content: question }]
+        messages: [{ role: "system", content: system + RESPONSE_EXAMPLES + knowledgeContext + checkedCardContext + preferenceContext }, { role: "user", content: question }]
       });
       const answer = data?.choices?.[0]?.message?.content ?? data?.response;
       if (typeof answer !== "string" || !answer.trim()) return Response.json({ error: "Empty AI response." }, { status: 502, headers });

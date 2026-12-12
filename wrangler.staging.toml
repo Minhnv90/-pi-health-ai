@@ -6,6 +6,7 @@ compatibility_date = "2026-11-21"
 # Local development plus the known HEALTH SI web and Pi Browser origins.
 ALLOWED_ORIGINS = "http://localhost:8788,http://localhost:3000,https://minhnv90.github.io,https://healthcarebecbfa6251.pinet.com"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+PI_APP_NETWORK = "testnet"
 
 [ai]
 binding = "AI"
@@ -23,3 +24,12 @@ database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"
 [[kv_namespaces]]
 binding = "MEMORY_KV"
 id = "629eb30b9af743fe9d433e348c42149b"
+
+# Dedicated staging-only per-IP limiter. Verify namespace 2004 is unused in this Cloudflare account before deployment.
+[[ratelimits]]
+name = "AI_RATE_LIMITER"
+namespace_id = "2004"
+
+  [ratelimits.simple]
+  limit = 8
+  period = 60
