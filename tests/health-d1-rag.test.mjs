@@ -156,8 +156,8 @@ function makeEnv(db, overrides = {}) {
   };
 }
 
-async function call(db, path, body, token, overrides = {}) {
-  if (path === "/api/admin/knowledge/review" && body?.id) {
+async function call(db, path, body, token, overrides = {}, autoReviewDefaults = true) {
+  if (autoReviewDefaults && path === "/api/admin/knowledge/review" && body?.id) {
     const row = db.records.get(body.id);
     const action = body.action || "approve";
     body = { ...body, expected_version: body.expected_version ?? row?.version ?? 1,
@@ -307,4 +307,19 @@ test("upsert refuses to run without a server-side submitter identity", async () 
   const result = await call(db, "/api/admin/knowledge/upsert", { record: sample("missing-admin-id") }, ADMIN_TOKEN, { KNOWLEDGE_ADMIN_ID: "" });
   assert.equal(result.response.status, 503);
   assert.equal(db.records.size, 0);
+});
+
+test("review endpoint rejects each missing required field without helper auto-fill or D1 access", async () => {
+  const cases = [
+    { id: "missing-version", action: "approve", transition_id: "missing_version_1", reason_code: "SOURCE_VERIFIED" },
+    { id: "missing-transition", action: "approve", expected_version: 1, reason_code: "SOURCE_VERIFIED" },
+    { id: "missing-reason-code", action: "approve", expected_version: 1, transition_id: "missing_reason_1" }
+  ];
+  for (const body of cases) {
+    const db = makeDb([sample(body.id, { created_by: ADMIN_ID })]);
+    const result = await call(db, "/api/admin/knowledge/review", body, REVIEWER_TOKEN, {}, false);
+    assert.equal(result.response.status, 400, "missing required field must fail closed: " + body.id);
+    assert.equal(db.calls, 0, "invalid request must be rejected before D1: " + body.id);
+    assert.equal(db.records.get(body.id).approval_status, "needs_review");
+  }
 });

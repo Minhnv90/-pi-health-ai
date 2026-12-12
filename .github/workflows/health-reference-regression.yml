@@ -16,6 +16,7 @@ on:
       - fix/health-reference-match-regression-20261201
       - fix/health-reference-folding-20261201
       - fix/health-rag-gate-staging-20261204
+      - test/health-review-negative-consent-v1
     paths:
       - 'worker.js'
       - 'wrangler.toml'
@@ -28,10 +29,36 @@ permissions:
 jobs:
   health-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs
+      - name: Apply HEALTH SI migrations to Wrangler D1 Local only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          for migration in \
+            migrations/0001_knowledge.sql \
+            migrations/0002_health_rag_eligibility.sql \
+            migrations/0003_health_review_audit.sql \
+            migrations/0004_health_review_lifecycle.sql \
+            migrations/0005_health_review_events.sql \
+            migrations/0006_health_guardian_consent.sql
+          do
+            echo "===== D1 LOCAL MIGRATION: $migration =====" | tee -a artifacts/health-d1-local.log
+            npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --file "$migration" 2>&1 | tee -a artifacts/health-d1-local.log
+          done
+          echo "===== D1 LOCAL SCHEMA ASSERTIONS =====" | tee -a artifacts/health-d1-local.log
+          npx --yes wrangler@4 d1 execute health-si-knowledge-staging --local --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('health_guardian_consents','health_guardian_consent_events','health_knowledge'); SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'health_guardian_consent_events_no_%' ORDER BY name;" 2>&1 | tee -a artifacts/health-d1-local.log
+      - name: Run complete existing regression plus guardian consent tests
+        run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-guardian-consent.test.mjs tests/health-guardian-consent.sqlite.test.mjs
+      - name: Upload D1 Local migration log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-si-d1-local-migration-log
+          path: artifacts/health-d1-local.log
+          if-no-files-found: warn
