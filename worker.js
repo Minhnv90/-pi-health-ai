@@ -364,6 +364,44 @@ export default {
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "A JSON object is required." }, { status: 400, headers });
     if (body.consent !== true) return Response.json({ error: "Explicit consent is required." }, { status: 400, headers });
+    // Load only previously consented, allowlisted presentation preferences for this verified Pi identity.
+    // No health details are stored or read from Memory.
+    let preferenceContext = "";
+    const memoryAuthorization = request.headers.get("Authorization") || "";
+    if (memoryAuthorization.startsWith("Bearer ") && memoryAuthorization.length <= 8192 && env.MEMORY_KV) {
+      try {
+        const identityResponse = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { Authorization: memoryAuthorization, Accept: "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (identityResponse.ok) {
+          const identityPayload = await identityResponse.json().catch(() => null);
+          const verifiedUser = identityPayload?.user || identityPayload;
+          if (typeof verifiedUser?.uid === "string" && verifiedUser.uid.trim() && verifiedUser.uid.length <= 256) {
+            const stored = await env.MEMORY_KV.get("health:preferences:v1:" + encodeURIComponent(verifiedUser.uid), "json");
+            if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+              const allowed = {
+                language: ["vi", "en"],
+                responseStyle: ["brief", "detailed"],
+                units: ["metric", "imperial"],
+                textSize: ["normal", "large"]
+              };
+              const valid = Object.fromEntries(Object.entries(allowed)
+                .filter(([key, values]) => values.includes(stored[key]))
+                .map(([key]) => [key, stored[key]]));
+              if (Object.keys(valid).length) {
+                preferenceContext = "\\n\\nUser-approved presentation preferences (not medical facts): " +
+                  JSON.stringify(valid) + ". Follow these preferences where appropriate without changing clinical safety rules.";
+              }
+            }
+          }
+        }
+      } catch {
+        // Memory is optional; a failed lookup must not block a general educational answer.
+      }
+    }
     const question = typeof body.question === "string" ? body.question.trim() : "";
     if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
     let knowledge = [];
@@ -390,7 +428,7 @@ export default {
         max_completion_tokens: 600,
         chat_template_kwargs: { enable_thinking: false },
         store: false,
-        messages: [{ role: "system", content: system + RESPONSE_EXAMPLES + knowledgeContext + checkedCardContext }, { role: "user", content: question }]
+        messages: [{ role: "system", content: system + RESPONSE_EXAMPLES + knowledgeContext + checkedCardContext + preferenceContext }, { role: "user", content: question }]
       });
       const answer = data?.choices?.[0]?.message?.content ?? data?.response;
       if (typeof answer !== "string" || !answer.trim()) return Response.json({ error: "Empty AI response." }, { status: 502, headers });
