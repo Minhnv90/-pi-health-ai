@@ -7,5 +7,6 @@ test("staging frontend sends Pi verification and AI requests only to the staging
   assert.equal((html.match(/https:\/\/pi-health-ai-staging\.nguyenminh2290\.workers\.dev/g) || []).length, 3);
   assert.doesNotMatch(html, /https:\/\/pi-health-ai\.nguyenminh2290\.workers\.dev/);
   assert.match(html, /\/api\/pi\/verify/);
-  assert.match(html, /\/api\/health-assist/);\n  assert.match(html, /\/api\/memory/);
+  assert.match(html, /\/api\/health-assist/);
+  assert.match(html, /\/api\/memory/);
 });
