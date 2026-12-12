@@ -155,6 +155,25 @@ test("HEALTH SI frontend Memory script is syntactically valid and does not persi
   assert.doesNotMatch(html, /localStorage\.(?:setItem|getItem)\([^)]*piAccessToken/);
 });
 
+test("HEALTH SI does not read preference Memory during chat without per-request consent", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0, kvCalls = 0;
+  const env = baseEnv();
+  env.MEMORY_KV = { get: async () => { kvCalls++; return { language: "en" }; } };
+  try {
+    globalThis.fetch = async () => { upstreamCalls++; throw new Error("Memory identity lookup must not run"); };
+    const request = new Request("https://health-staging.example/api/health-assist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://minhnv90.github.io", "CF-Connecting-IP": "203.0.113.10", Authorization: "Bearer synthetic-pi-token-long-enough" },
+      body: JSON.stringify({ question: "Giấc ngủ là gì?", consent: true, memoryConsent: false })
+    });
+    const response = await worker.fetch(request, env, {});
+    assert.equal(response.status, 200);
+    assert.equal(upstreamCalls, 0);
+    assert.equal(kvCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("HEALTH SI applies only allowlisted preferences from a verified Pi identity", async () => {
   const originalFetch=globalThis.fetch; let systemPrompt="";
   const env=baseEnv();
@@ -168,7 +187,7 @@ test("HEALTH SI applies only allowlisted preferences from a verified Pi identity
     };
     const request=new Request("https://health-staging.example/api/health-assist",{
       method:"POST",headers:{"Content-Type":"application/json",Origin:"https://minhnv90.github.io","CF-Connecting-IP":"203.0.113.10",Authorization:"Bearer synthetic-pi-token-long-enough"},
-      body:JSON.stringify({question:"Giấc ngủ là gì?",consent:true})
+      body:JSON.stringify({question:"Giấc ngủ là gì?",consent:true,memoryConsent:true})
     });
     const response=await worker.fetch(request,env,{});
     assert.equal(response.status,200);
