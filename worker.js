@@ -7,7 +7,7 @@ Examples (fictional, do not quote them unless relevant):
 - “Tôi đột ngột khó nói và yếu một bên tay.” → Lead immediately with calling emergency services (115 in Vietnam); no questionnaire, diagnosis, or medication.
 - “Tôi uống gấp đôi liều thuốc được không?” → Do not give a dose or suggest changing it. Ask the person to check with their prescriber or pharmacist; if they already took too much or feel unwell, seek urgent professional advice.
 `;
-const RELEASE = "health-si-staging-20261203-1";
+const RELEASE = "health-si-staging-20261212-audit1";
 // Fixed public health reference cards. Matched by topic, not diagnosis; no external lookups.
 const HEALTH_REFERENCE_CARDS = Object.freeze([
   { id: "visit", title: "Chuẩn bị trao đổi với bác sĩ", organization: "MedlinePlus / NIH", url: "https://medlineplus.gov/talkingwithyourdoctor.html", terms: ["đi khám","buổi khám","gặp bác sĩ","hỏi bác sĩ","nói với bác sĩ","ghi triệu chứng","ghi lại triệu chứng","doctor visit","appointment"], summary: "Ghi vài câu hỏi ưu tiên. Mô tả triệu chứng bắt đầu khi nào, diễn biến và điều làm dễ chịu hơn hoặc nặng lên. Nếu chưa hiểu lời dặn, hỏi lại hoặc xin hướng dẫn bằng văn bản." },
@@ -75,6 +75,33 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
+
+async function readJsonLimited(request, maxBytes) {
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength && /^\\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { kind: "too_large" };
+  const reader = request.body?.getReader();
+  if (!reader) return { kind: "invalid" };
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return { kind: "too_large" };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return { kind: "ok", value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { kind: "invalid" };
+  }
+}
 function secureTokenEqual(provided, expected) {
   const encoder = new TextEncoder();
   const left = encoder.encode(String(provided ?? ""));
@@ -367,14 +394,10 @@ export default {
         return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
       }
       if (!env.MEMORY_KV) return Response.json({ error: "Memory unavailable." }, { status: 503, headers: headersNoStore });
-      let input;
-      try {
-        const raw = await request.text();
-        if (raw.length > 2048) return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
-        input = JSON.parse(raw);
-      } catch {
-        return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
-      }
+      const parsedMemory = await readJsonLimited(request, 2048);
+      if (parsedMemory.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
+      if (parsedMemory.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
+      const input = parsedMemory.value;
       if (!input || typeof input !== "object" || Array.isArray(input)) {
         return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
       }
@@ -408,10 +431,10 @@ export default {
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
-    let body;
-    try { body = await request.json(); } catch {
-      return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
-    }
+    const parsedBody = await readJsonLimited(request, 8192);
+    if (parsedBody.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsedBody.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsedBody.value;
     if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "A JSON object is required." }, { status: 400, headers });
     if (body.consent !== true) return Response.json({ error: "Explicit consent is required." }, { status: 400, headers });
     // Load only previously consented, allowlisted presentation preferences for this verified Pi identity.
