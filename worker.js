@@ -368,7 +368,7 @@ export default {
     // No health details are stored or read from Memory.
     let preferenceContext = "";
     const memoryAuthorization = request.headers.get("Authorization") || "";
-    if (memoryAuthorization.startsWith("Bearer ") && memoryAuthorization.length <= 8192 && env.MEMORY_KV) {
+    if (body.memoryConsent === true && memoryAuthorization.startsWith("Bearer ") && memoryAuthorization.length <= 8192 && env.MEMORY_KV) {
       try {
         const identityResponse = await fetch("https://api.minepi.com/v2/me", {
           method: "GET",
