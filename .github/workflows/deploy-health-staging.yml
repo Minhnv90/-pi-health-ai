@@ -1,0 +1,35 @@
+name: HEALTH SI staging deploy
+
+on:
+  push:
+    branches:
+      - fix/health-si-integrated-staging-20261212
+    paths:
+      - 'worker.js'
+      - 'wrangler.staging.toml'
+      - 'migrations/**'
+      - '.github/workflows/deploy-health-staging.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: health-si-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/health-si-integrated-staging-20261212
+      - name: Deploy HEALTH SI staging Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.staging.toml
