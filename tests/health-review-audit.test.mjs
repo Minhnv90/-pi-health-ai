@@ -121,14 +121,47 @@ test("review transition writes version 2 and exactly one immutable audit event",
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.record_version, 2);
-    const row = db.prepare("SELECT approval_status, rag_enabled, version, last_transition_id FROM health_knowledge WHERE id=?").get("record-approve");
-    assert.deepEqual({ ...row }, { approval_status: "approved", rag_enabled: 1, version: 2, last_transition_id: "transition_approve_001" });
+    const row = db.prepare("SELECT approval_status, rag_enabled, version, last_transition_id, review_due_at FROM health_knowledge WHERE id=?").get("record-approve");
+    assert.deepEqual({ approval_status: row.approval_status, rag_enabled: row.rag_enabled, version: row.version, last_transition_id: row.last_transition_id }, { approval_status: "approved", rag_enabled: 1, version: 2, last_transition_id: "transition_approve_001" });
+    assert.match(row.review_due_at, /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/);
+    assert.ok(Date.parse(row.review_due_at) > Date.now());
+    assert.ok(Date.parse(row.review_due_at) - Date.now() > 29 * 24 * 60 * 60 * 1000);
     const events = db.prepare("SELECT * FROM health_knowledge_review_events WHERE knowledge_id=?").all("record-approve");
     assert.equal(events.length, 1);
     assert.equal(events[0].record_version, 2);
     assert.equal(events[0].actor_id, REVIEWER_ID);
     assert.equal(events[0].author_id, ADMIN_ID);
     assert.equal(events[0].reason_code, "SOURCE_VERIFIED");
+  } finally { db.close(); }
+});
+
+test("RAG search requires configured Admin and Reviewer identities and a future review due date", async () => {
+  const db = makeDb();
+  try {
+    await submit(db, "rag-valid-identity");
+    await submit(db, "rag-legacy-corrupt-identity");
+    db.prepare("UPDATE health_knowledge SET created_by=? WHERE id=?").run("\\x16", "rag-legacy-corrupt-identity");
+
+    for (const [id, transition_id] of [
+      ["rag-valid-identity", "rag_valid_transition"],
+      ["rag-legacy-corrupt-identity", "rag_legacy_transition"]
+    ]) {
+      const reviewed = await call(db, "/api/admin/knowledge/review", {
+        id, action: "approve", rag_enabled: true, expected_version: 1,
+        transition_id, reason_code: "SOURCE_VERIFIED"
+      });
+      assert.equal(reviewed.response.status, 200);
+    }
+
+    const valid = db.prepare("SELECT review_due_at FROM health_knowledge WHERE id=?").get("rag-valid-identity");
+    assert.ok(Date.parse(valid.review_due_at) > Date.now());
+    const corrupt = db.prepare("SELECT created_by, review_due_at FROM health_knowledge WHERE id=?").get("rag-legacy-corrupt-identity");
+    assert.equal(corrupt.created_by, "\\x16");
+    assert.ok(Date.parse(corrupt.review_due_at) > Date.now());
+
+    const searched = await call(db, "/api/knowledge/search", { query: "Synthetic review record" });
+    assert.equal(searched.response.status, 200);
+    assert.deepEqual(searched.data.records.map(record => record.id), ["rag-valid-identity"]);
   } finally { db.close(); }
 });
 
