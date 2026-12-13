@@ -50,7 +50,6 @@ jobs:
     needs: health-regression
     if: github.event_name == 'push' && github.ref == 'refs/heads/fix/health-si-integrated-staging-20261212' && needs.health-regression.result == 'success'
     runs-on: ubuntu-latest
-    environment: staging
     concurrency:
       group: health-si-staging-deploy
       cancel-in-progress: false
