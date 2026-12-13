@@ -75,8 +75,8 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
-const adminId = (env) => safeText(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? adminId(env), 200);
-const reviewerId = (env) => safeText(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? reviewerId(env), 200);
+const adminId = (env) => safeText(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? env.KNOWLEDGE_ADMIN_ID, 200);
+const reviewerId = (env) => safeText(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? env.KNOWLEDGE_REVIEWER_ID, 200);
 
 async function readJsonLimited(request, maxBytes) {
   const declaredLength = request.headers.get("Content-Length");
