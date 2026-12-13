@@ -96,14 +96,15 @@ function makeDb(seed = [], seedEvents = []) {
               calls++;
               assert.match(sql, /approval_status = 'approved' AND rag_enabled = 1/);
               assert.ok(sql.includes("EXISTS (SELECT 1 FROM health_knowledge_review_events"));
-              const terms = values.slice(0, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
+              const terms = values.slice(5, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
               const rows = [...records.values()].filter(row => {
                 const event = events.get(row.last_transition_id);
-                const auditEligible = Boolean(event && row.created_by && row.approved_by && row.approved_at &&
+                const auditEligible = Boolean(event && row.created_by === ADMIN_ID && row.approved_by === REVIEWER_ID &&
+                  row.reviewer === REVIEWER_ID && row.approved_at &&
                   row.review_action === "approve" && row.reviewed_by === row.approved_by && row.reviewed_at &&
                   event.knowledge_id === row.id && Number(event.record_version) === Number(row.version) &&
                   event.from_status === "needs_review" && event.to_status === "approved" && event.action === "approve" &&
-                  event.actor_id === row.approved_by && event.author_id === row.created_by && Number(event.rag_enabled) === 1);
+                  event.actor_id === REVIEWER_ID && event.author_id === ADMIN_ID && Number(event.rag_enabled) === 1);
                 return row.approval_status === "approved" && row.rag_enabled === 1 && auditEligible &&
                   typeof row.review_due_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(row.review_due_at) &&
                   new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at &&
@@ -122,7 +123,7 @@ function makeDb(seed = [], seedEvents = []) {
       try {
         const update = statements[0], insert = statements[1];
         const v = update.values;
-        const [toStatus, ragEnabled, reviewer, approvedBy, , action, reviewedBy, reasonCode, transitionId, id, expectedVersion, fromStatus] = v;
+        const [toStatus, ragEnabled, reviewer, approvedBy, , , action, reviewedBy, reasonCode, transitionId, id, expectedVersion, fromStatus] = v;
         const row = records.get(id);
         const eligible = row && row.version === expectedVersion && row.approval_status === fromStatus && row.created_by && row.created_by !== reviewer &&
           (action !== "approve" || (row.source_title && row.source_organization && row.source_url?.startsWith("https://") && row.body?.trim()));
@@ -130,6 +131,7 @@ function makeDb(seed = [], seedEvents = []) {
         Object.assign(row, {
           approval_status: toStatus, rag_enabled: ragEnabled, reviewer,
           approved_by: approvedBy, approved_at: action === "approve" ? "synthetic-time" : null,
+          review_due_at: action === "approve" ? new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 19) + "Z" : "",
           review_action: action, reviewed_by: reviewedBy, reviewed_at: "synthetic-time",
           review_reason: reasonCode, version: row.version + 1, last_transition_id: transitionId
         });
@@ -278,7 +280,7 @@ test("invalid and repeated review transitions fail closed", async () => {
 
 test("RAG retrieval requires a current independent approval audit event as well as explicit eligibility", async () => {
   const eligible = sample("eligible", {
-    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID,
+    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID, reviewer: REVIEWER_ID,
     approved_by: REVIEWER_ID, approved_at: "2026-12-11T00:00:00Z",
     review_action: "approve", reviewed_by: REVIEWER_ID, reviewed_at: "2026-12-11T00:00:00Z",
     version: 2, last_transition_id: "eligible-approve"
