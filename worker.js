@@ -80,7 +80,7 @@ const reviewerId = (env) => safeText(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? env.KNOW
 
 async function readJsonLimited(request, maxBytes) {
   const declaredLength = request.headers.get("Content-Length");
-  if (declaredLength && /^\\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { kind: "too_large" };
+  if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { kind: "too_large" };
   const reader = request.body?.getReader();
   if (!reader) return { kind: "invalid" };
   const chunks = [];
