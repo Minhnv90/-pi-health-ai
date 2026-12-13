@@ -210,7 +210,7 @@ async function handleKnowledge(request, env, headers, url) {
             approved_by = ?, approved_at = CASE WHEN ? = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
             review_due_at = CASE WHEN ? = 'approved'
               THEN strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '+30 days'))
-              ELSE NULL END,
+              ELSE '' END,
             review_action = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
             review_reason = ?, version = version + 1, last_transition_id = ?,
             modified_at = CURRENT_TIMESTAMP
