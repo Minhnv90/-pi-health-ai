@@ -122,11 +122,14 @@ function isReviewDueAtCurrent(value, now = Date.now()) {
 
 async function searchKnowledge(env, question, limit = 5) {
   if (!env.KNOWLEDGE_DB) return [];
+  const submitter = adminId(env);
+  const reviewer = reviewerId(env);
+  if (!submitter || !reviewer || submitter === reviewer) return [];
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.rag_enabled = 1) AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
-  const binds = [];
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by = ? AND approved_by = ? AND reviewer = ? AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.actor_id = ? AND review_event.author_id = ? AND review_event.rag_enabled = 1) AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const binds = [submitter, reviewer, reviewer, reviewer, submitter];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
   const result = await env.KNOWLEDGE_DB.prepare(sql).bind(...binds).all();
@@ -202,17 +205,20 @@ async function handleKnowledge(request, env, headers, url) {
         return Response.json({ error: "Record version, status, reviewer independence, or source eligibility conflict." }, { status: 409, headers });
       }
 
-      const updateSql = `UPDATE health_knowledge
+      const updateSql = \`UPDATE health_knowledge
         SET approval_status = ?, rag_enabled = ?, reviewer = ?,
             approved_by = ?, approved_at = CASE WHEN ? = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
+            review_due_at = CASE WHEN ? = 'approved'
+              THEN strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '+30 days'))
+              ELSE NULL END,
             review_action = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
             review_reason = ?, version = version + 1, last_transition_id = ?,
             modified_at = CURRENT_TIMESTAMP
         WHERE id = ? AND version = ? AND approval_status = ?
-          AND created_by IS NOT NULL AND created_by <> ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
+          AND created_by IS NOT NULL AND created_by <> ?\${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}\`;
       const update = env.KNOWLEDGE_DB.prepare(updateSql).bind(
         toStatus, ragEnabled, reviewer,
-        action === "approve" ? reviewer : null, toStatus,
+        action === "approve" ? reviewer : null, toStatus, toStatus,
         action, reviewer, reasonCode, transitionId,
         id, expectedVersion, transition.from, reviewer
       );
