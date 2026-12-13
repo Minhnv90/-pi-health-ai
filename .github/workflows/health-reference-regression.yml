@@ -44,3 +44,23 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/p0-health-reference-match.test.mjs tests/health-d1-rag.test.mjs tests/health-sqlite-integration.test.mjs tests/staging-api-target.test.mjs tests/health-api-safety.test.mjs tests/health-cron.test.mjs tests/health-review-audit.test.mjs tests/health-policy-pack.test.mjs tests/health-memory.test.mjs
+
+  deploy-staging:
+    name: Deploy HEALTH SI staging Worker
+    needs: health-regression
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/health-si-integrated-staging-20261212' && needs.health-regression.result == 'success'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: health-si-staging-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/health-si-integrated-staging-20261212
+      - uses: cloudflare/wrangler-action@v3
+        name: Deploy HEALTH SI staging Worker
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.staging.toml
