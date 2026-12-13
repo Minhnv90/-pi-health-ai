@@ -200,7 +200,7 @@ async function handleKnowledge(request, env, headers, url) {
         "SELECT version, approval_status, created_by, source_title, source_organization, source_url, body FROM health_knowledge WHERE id = ?"
       ).bind(id).first();
       if (!current || Number(current.version) !== expectedVersion || current.approval_status !== transition.from ||
-          !current.created_by || current.created_by === reviewer ||
+          !current.created_by || current.created_by !== adminId(env) || current.created_by === reviewer ||
           (action === "approve" && (!current.source_title || !current.source_organization || !String(current.source_url || "").startsWith("https://") || !String(current.body || "").trim()))) {
         return Response.json({ error: "Record version, status, reviewer independence, or source eligibility conflict." }, { status: 409, headers });
       }
@@ -215,12 +215,12 @@ async function handleKnowledge(request, env, headers, url) {
             review_reason = ?, version = version + 1, last_transition_id = ?,
             modified_at = CURRENT_TIMESTAMP
         WHERE id = ? AND version = ? AND approval_status = ?
-          AND created_by IS NOT NULL AND created_by <> ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
+          AND created_by = ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
       const update = env.KNOWLEDGE_DB.prepare(updateSql).bind(
         toStatus, ragEnabled, reviewer,
         action === "approve" ? reviewer : null, toStatus, toStatus,
         action, reviewer, reasonCode, transitionId,
-        id, expectedVersion, transition.from, reviewer
+        id, expectedVersion, transition.from, adminId(env)
       );
       const eventId = crypto.randomUUID();
       const insert = env.KNOWLEDGE_DB.prepare(`
@@ -229,10 +229,10 @@ async function handleKnowledge(request, env, headers, url) {
         SELECT ?, id, ?, version, ?, ?, ?, ?, created_by, ?, ?, CURRENT_TIMESTAMP
         FROM health_knowledge
         WHERE id = ? AND version = ? AND last_transition_id = ?
-          AND approval_status = ? AND created_by IS NOT NULL AND created_by <> ?
+          AND approval_status = ? AND created_by = ?
       `).bind(
         eventId, transitionId, transition.from, toStatus, action, reviewer,
-        reasonCode, ragEnabled, id, expectedVersion + 1, transitionId, toStatus, reviewer
+        reasonCode, ragEnabled, id, expectedVersion + 1, transitionId, toStatus, adminId(env)
       );
 
       // The guard trigger converts a zero-row audit INSERT into an SQL error so the batch rolls back.
