@@ -367,8 +367,8 @@ export default {
           typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL",
           rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB",
           env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null,
-          knowledgeIngestConfigured ? null : "KNOWLEDGE_ADMIN_TOKEN/KNOWLEDGE_ADMIN_ID",
-          knowledgeReviewConfigured ? null : "KNOWLEDGE_REVIEWER_TOKEN/KNOWLEDGE_REVIEWER_ID (distinct from admin)"
+          knowledgeIngestConfigured ? null : "KNOWLEDGE_ADMIN_TOKEN/KNOWLEDGE_ADMIN_ACTOR_ID",
+          knowledgeReviewConfigured ? null : "KNOWLEDGE_REVIEWER_TOKEN/KNOWLEDGE_REVIEWER_ACTOR_ID (distinct from admin)"
         ].filter(Boolean),
         missing_schema: [
           knowledgeSchemaReady ? null : "health_knowledge",
