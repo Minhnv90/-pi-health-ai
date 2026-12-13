@@ -71,6 +71,22 @@ const makeMemoryRequest = (body, token = "Bearer synthetic-pi-token-long-enough"
   { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://minhnv90.github.io", ...(token ? { Authorization: token } : {}) }, body }
 );
 
+test("HEALTH Memory enforces numeric Content-Length before Pi identity lookup", async () => {
+  const request = new Request("https://health-staging.example/api/memory", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://minhnv90.github.io",
+      Authorization: "Bearer synthetic-pi-token-long-enough",
+      "Content-Length": "2049"
+    },
+    body: "{}"
+  });
+  const response = await worker.fetch(request, { ...baseEnv(), MEMORY_KV: { get: async () => null } }, {});
+  assert.equal(response.status, 413);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
 test("HEALTH Memory route verifies Pi identity before touching KV", async () => {
   const originalFetch = globalThis.fetch;
   let kvCalls = 0;
