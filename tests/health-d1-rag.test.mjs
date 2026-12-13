@@ -347,7 +347,7 @@ test("upsert refuses to run without a server-side submitter identity", async () 
 
 test("RAG excludes expired, empty, null, and impossible review deadlines", async () => {
   const current = sample("current", {
-    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID,
+    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID, reviewer: REVIEWER_ID,
     approved_by: REVIEWER_ID, approved_at: "2026-12-11T00:00:00Z",
     review_action: "approve", reviewed_by: REVIEWER_ID, reviewed_at: "2026-12-11T00:00:00Z",
     version: 2, last_transition_id: "current-approve"
