@@ -205,7 +205,7 @@ async function handleKnowledge(request, env, headers, url) {
         return Response.json({ error: "Record version, status, reviewer independence, or source eligibility conflict." }, { status: 409, headers });
       }
 
-      const updateSql = \`UPDATE health_knowledge
+      const updateSql = `UPDATE health_knowledge
         SET approval_status = ?, rag_enabled = ?, reviewer = ?,
             approved_by = ?, approved_at = CASE WHEN ? = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
             review_due_at = CASE WHEN ? = 'approved'
@@ -215,7 +215,7 @@ async function handleKnowledge(request, env, headers, url) {
             review_reason = ?, version = version + 1, last_transition_id = ?,
             modified_at = CURRENT_TIMESTAMP
         WHERE id = ? AND version = ? AND approval_status = ?
-          AND created_by IS NOT NULL AND created_by <> ?\${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}\`;
+          AND created_by IS NOT NULL AND created_by <> ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
       const update = env.KNOWLEDGE_DB.prepare(updateSql).bind(
         toStatus, ragEnabled, reviewer,
         action === "approve" ? reviewer : null, toStatus, toStatus,
