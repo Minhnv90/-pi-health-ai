@@ -140,7 +140,7 @@ test("RAG search requires configured Admin and Reviewer identities and a future 
   try {
     await submit(db, "rag-valid-identity");
     await submit(db, "rag-legacy-corrupt-identity");
-    db.prepare("UPDATE health_knowledge SET created_by=? WHERE id=?").run("\\x16", "rag-legacy-corrupt-identity");
+    db.prepare("UPDATE health_knowledge SET created_by=? WHERE id=?").run("\x16", "rag-legacy-corrupt-identity");
 
     for (const [id, transition_id] of [
       ["rag-valid-identity", "rag_valid_transition"],
@@ -156,7 +156,7 @@ test("RAG search requires configured Admin and Reviewer identities and a future 
     const valid = db.prepare("SELECT review_due_at FROM health_knowledge WHERE id=?").get("rag-valid-identity");
     assert.ok(Date.parse(valid.review_due_at) > Date.now());
     const corrupt = db.prepare("SELECT created_by, review_due_at FROM health_knowledge WHERE id=?").get("rag-legacy-corrupt-identity");
-    assert.equal(corrupt.created_by, "\\x16");
+    assert.equal(corrupt.created_by, "\x16");
     assert.ok(Date.parse(corrupt.review_due_at) > Date.now());
 
     const searched = await call(db, "/api/knowledge/search", { query: "Synthetic review record" });
