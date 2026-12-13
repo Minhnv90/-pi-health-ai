@@ -123,9 +123,9 @@ function makeDb(seed = [], seedEvents = []) {
       try {
         const update = statements[0], insert = statements[1];
         const v = update.values;
-        const [toStatus, ragEnabled, reviewer, approvedBy, , , action, reviewedBy, reasonCode, transitionId, id, expectedVersion, fromStatus] = v;
+        const [toStatus, ragEnabled, reviewer, approvedBy, , , action, reviewedBy, reasonCode, transitionId, id, expectedVersion, fromStatus, expectedAuthor] = v;
         const row = records.get(id);
-        const eligible = row && row.version === expectedVersion && row.approval_status === fromStatus && row.created_by && row.created_by !== reviewer &&
+        const eligible = row && row.version === expectedVersion && row.approval_status === fromStatus && row.created_by === expectedAuthor && row.created_by !== reviewer &&
           (action !== "approve" || (row.source_title && row.source_organization && row.source_url?.startsWith("https://") && row.body?.trim()));
         if (!eligible) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }];
         Object.assign(row, {
@@ -138,7 +138,7 @@ function makeDb(seed = [], seedEvents = []) {
         const x = insert.values;
         const [eventId, tId, from, to, eventAction, actor, code, eventRagEnabled, knowledgeId, recordVersion, lastId, finalStatus, authorCheck] = x;
         const current = records.get(knowledgeId);
-        if (!current || current.version !== recordVersion || current.last_transition_id !== lastId || current.approval_status !== finalStatus || current.created_by === authorCheck || events.has(tId)) throw new Error("Synthetic event insert failed");
+        if (!current || current.version !== recordVersion || current.last_transition_id !== lastId || current.approval_status !== finalStatus || current.created_by !== authorCheck || events.has(tId)) throw new Error("Synthetic event insert failed");
         events.set(tId, {
           event_id:eventId, knowledge_id:knowledgeId, transition_id:tId,
           record_version:recordVersion, from_status:from, to_status:to,
