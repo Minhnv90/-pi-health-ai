@@ -75,6 +75,8 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
+const adminId = (env) => safeText(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? adminId(env), 200);
+const reviewerId = (env) => safeText(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? reviewerId(env), 200);
 
 async function readJsonLimited(request, maxBytes) {
   const declaredLength = request.headers.get("Content-Length");
@@ -145,9 +147,9 @@ async function handleKnowledge(request, env, headers, url) {
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
     let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
     const id = safeText(body.id, 120);
-    const reviewer = safeText(env.KNOWLEDGE_REVIEWER_ID, 200);
+    const reviewer = reviewerId(env);
     if (!reviewer) return Response.json({ error: "Reviewer identity is not configured." }, { status: 503, headers });
-    if (reviewer === safeText(env.KNOWLEDGE_ADMIN_ID, 200)) return Response.json({ error: "Reviewer and submitter identities must be distinct." }, { status: 503, headers });
+    if (reviewer === adminId(env)) return Response.json({ error: "Reviewer and submitter identities must be distinct." }, { status: 503, headers });
     if (!id) return Response.json({ error: "id is required." }, { status: 400, headers });
 
     const action = safeText(body.action || "approve", 20);
@@ -177,13 +179,14 @@ async function handleKnowledge(request, env, headers, url) {
       event.to_status === toStatus &&
       event.action === action &&
       event.actor_id === reviewer &&
+      event.author_id === adminId(env) &&
       event.reason_code === reasonCode &&
       Number(event.rag_enabled) === ragEnabled;
 
     try {
       // Permission/configuration checks above intentionally precede idempotent replay.
       const prior = await env.KNOWLEDGE_DB.prepare(
-        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
       ).bind(transitionId).first();
       if (prior) {
         if (eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
@@ -232,10 +235,13 @@ async function handleKnowledge(request, env, headers, url) {
       ).bind(transitionId);
       const results = await env.KNOWLEDGE_DB.batch([update, insert, assertion]);
       const updateChanges = Number(results?.[0]?.meta?.changes ?? 0);
-      const insertChanges = Number(results?.[1]?.meta?.changes ?? 0);
-      const assertionChanges = Number(results?.[2]?.meta?.changes ?? 0);
       if (updateChanges !== 1) return Response.json({ error: "Record version or source status conflict." }, { status: 409, headers });
-      if (insertChanges !== 1 || assertionChanges !== 1) {
+      // D1 may report zero direct changes for the guard INSERT because its trigger
+      // immediately cleans up the guard row. Confirm the durable audit event by reading it back.
+      const committedAudit = await env.KNOWLEDGE_DB.prepare(
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+      ).bind(transitionId).first();
+      if (!committedAudit || !eventMatches(committedAudit)) {
         return Response.json({ error: "Review audit event could not be confirmed." }, { status: 503, headers });
       }
       return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: ragEnabled === 1 }, { headers });
@@ -244,7 +250,7 @@ async function handleKnowledge(request, env, headers, url) {
       // when the committed event exactly matches the authenticated server actor and request.
       try {
         const prior = await env.KNOWLEDGE_DB.prepare(
-          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
         ).bind(transitionId).first();
         if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
         if (prior) return Response.json({ error: "transition_id conflict." }, { status: 409, headers });
@@ -267,7 +273,7 @@ async function handleKnowledge(request, env, headers, url) {
     const id = safeText(record.id, 120);
     const title = safeText(record.title, 300);
     const content = safeText(record.body, 20000);
-    const submitter = safeText(env.KNOWLEDGE_ADMIN_ID, 200);
+    const submitter = adminId(env);
     if (!submitter) return Response.json({ error: "Admin submitter identity is not configured." }, { status: 503, headers });
     const approval = safeText(record.approval_status || "needs_review", 30);
     if (approval === "approved") return Response.json({ error: "Self-approval is disabled. Submit as needs_review for independent reviewer approval." }, { status: 403, headers });
@@ -301,10 +307,10 @@ export default {
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
       const aiConfigured = Boolean(typeof env.AI?.run === "function" && env.AI_MODEL);
       const rateLimiterConfigured = typeof env.AI_RATE_LIMITER?.limit === "function";
-      const knowledgeIngestConfigured = Boolean(env.KNOWLEDGE_ADMIN_TOKEN && env.KNOWLEDGE_ADMIN_ID);
+      const knowledgeIngestConfigured = Boolean(env.KNOWLEDGE_ADMIN_TOKEN && adminId(env));
       const knowledgeReviewConfigured = Boolean(
-        env.KNOWLEDGE_REVIEWER_TOKEN && env.KNOWLEDGE_REVIEWER_ID && env.KNOWLEDGE_ADMIN_ID &&
-        env.KNOWLEDGE_REVIEWER_ID !== env.KNOWLEDGE_ADMIN_ID &&
+        env.KNOWLEDGE_REVIEWER_TOKEN && reviewerId(env) && adminId(env) &&
+        reviewerId(env) !== adminId(env) &&
         env.KNOWLEDGE_REVIEWER_TOKEN !== env.KNOWLEDGE_ADMIN_TOKEN
       );
       const piNetwork = ["testnet", "mainnet"].includes(env.PI_APP_NETWORK) ? env.PI_APP_NETWORK : "unconfigured";
