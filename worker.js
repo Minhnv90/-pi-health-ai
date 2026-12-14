@@ -76,7 +76,9 @@ const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 const safeActorId = (value) => {
-  const id = safeText(value, 200);
+  const raw = String(value ?? "");
+  if (/[\u0000-\u001F\u007F-\u009F]/u.test(raw)) return "";
+  const id = safeText(raw, 200);
   return id && !/[\u0000-\u001F\u007F-\u009F]/u.test(id) ? id : "";
 };
 const adminId = (env) => safeActorId(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? env.KNOWLEDGE_ADMIN_ID);
