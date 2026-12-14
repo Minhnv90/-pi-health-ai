@@ -1,4 +1,5 @@
 name: HEALTH SI live staging smoke
+# Read-only acceptance trigger: no deployment, migration, or remote data writes.
 
 on:
   push:
