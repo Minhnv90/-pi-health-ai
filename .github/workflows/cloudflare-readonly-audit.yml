@@ -1,4 +1,5 @@
 name: HEALTH SI Cloudflare read-only audit
+# Trigger-only revision: run the existing read-only staging inventory audit.
 
 on:
   push:
