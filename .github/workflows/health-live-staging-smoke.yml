@@ -1,6 +1,11 @@
 name: HEALTH SI live staging smoke
 
 on:
+  push:
+    branches:
+      - fix/health-si-integrated-staging-20261212
+    paths:
+      - ".github/workflows/health-live-staging-smoke.yml"
   workflow_dispatch:
 
 permissions:
