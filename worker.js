@@ -75,8 +75,12 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
-const adminId = (env) => safeText(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? env.KNOWLEDGE_ADMIN_ID, 200);
-const reviewerId = (env) => safeText(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? env.KNOWLEDGE_REVIEWER_ID, 200);
+const safeActorId = (value) => {
+  const id = safeText(value, 200);
+  return id && !/[\\u0000-\\u001F\\u007F-\\u009F]/u.test(id) ? id : "";
+};
+const adminId = (env) => safeActorId(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? env.KNOWLEDGE_ADMIN_ID);
+const reviewerId = (env) => safeActorId(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? env.KNOWLEDGE_REVIEWER_ID);
 
 async function readJsonLimited(request, maxBytes) {
   const declaredLength = request.headers.get("Content-Length");
@@ -128,7 +132,7 @@ async function searchKnowledge(env, question, limit = 5) {
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by = ? AND approved_by = ? AND reviewer = ? AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.actor_id = ? AND review_event.author_id = ? AND review_event.rag_enabled = 1) AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" AND ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by = ? AND approved_by = ? AND reviewer = ? AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.actor_id = ? AND review_event.author_id = ? AND review_event.rag_enabled = 1) AND COALESCE(evidence_level, '') <> 'review_only' AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" AND ") + ") ORDER BY modified_at DESC LIMIT ?";
   const binds = [submitter, reviewer, reviewer, reviewer, submitter];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
