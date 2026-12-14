@@ -51,3 +51,16 @@ test("HEALTH staging deploy workflow preflights the exact D1/KV/rate-limit resou
   assert.match(workflow, /crons = \["0 \*\/6 \* \* \*"\]/);
   assert.match(workflow, /grep -Fx 'binding = "AI"'/);
 });
+
+test("HEALTH Cloudflare account audit uses read-only token and read-only commands", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const workflow = await readFile(new URL("../.github/workflows/cloudflare-readonly-audit.yml", import.meta.url), "utf8");
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s*push:/m);
+  assert.match(workflow, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_READONLY_API_TOKEN \}\}/);
+  assert.match(workflow, /d1 list --json/);
+  assert.match(workflow, /kv namespace list/);
+  assert.match(workflow, /d1 migrations list health-si-knowledge-staging --remote/);
+  assert.match(workflow, /deployments list --name pi-health-ai-staging/);
+  assert.doesNotMatch(workflow, /wrangler deploy|d1 migrations apply|d1 execute|kv key put|kv key delete/);
+});
