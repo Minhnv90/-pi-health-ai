@@ -1,6 +1,11 @@
 name: HEALTH SI Cloudflare read-only audit
 
 on:
+  push:
+    branches:
+      - fix/health-si-integrated-staging-20261212
+    paths:
+      - ".github/workflows/cloudflare-readonly-audit.yml"
   workflow_dispatch:
 
 permissions:
