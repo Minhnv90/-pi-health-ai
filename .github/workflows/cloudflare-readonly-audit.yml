@@ -21,9 +21,18 @@ jobs:
     timeout-minutes: 10
     environment: staging
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout the exact commit that triggered this audit
+        uses: actions/checkout@v4
         with:
-          ref: fix/health-si-integrated-staging-20261212
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record audited source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual=$(git rev-parse HEAD)
+          test "$actual" = "$GITHUB_SHA"
+          echo "Audited source SHA: $actual" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
