@@ -37,6 +37,10 @@ jobs:
           test "$code" = 204
           tr -d '\r' < /tmp/health-headers | grep -Fix "access-control-allow-origin: $origin"
 
+          probe cors_denied -X OPTIONS -H 'Origin: https://invalid.example' -H 'Access-Control-Request-Method: POST' "$base/api/health-assist"
+          test "$code" = 403
+          if grep -qi '^access-control-allow-origin:' /tmp/health-headers; then echo 'Unexpected CORS authorization on denied origin'; exit 1; fi
+
           probe consent_guard -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"question":"Synthetic staging consent guard check","consent":false}' "$base/api/health-assist"
           test "$code" = 400
           jq -e '(.error | type == "string")' /tmp/health-body >/dev/null
