@@ -8,6 +8,7 @@ on:
       - 'worker.js'
       - 'wrangler.staging.toml'
       - 'migrations/**'
+      - 'modules/**'
       - '.github/workflows/deploy-health-staging.yml'
   workflow_dispatch:
 
