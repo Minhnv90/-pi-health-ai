@@ -49,6 +49,11 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4.173.1 kv namespace list | tee /tmp/health-kv-list.txt
           grep -F '629eb30b9af743fe9d433e348c42149b' /tmp/health-kv-list.txt
+      - name: Audit remote D1 size and state (read only)
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.173.1 d1 info health-si-knowledge-staging --json | tee /tmp/health-d1-info.json
+          cat /tmp/health-d1-info.json >> "$GITHUB_STEP_SUMMARY"
       - name: Audit remote D1 migration state (read only)
         run: |
           set -euo pipefail
