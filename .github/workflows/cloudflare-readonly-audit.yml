@@ -24,11 +24,11 @@ jobs:
           node-version: "22"
       - name: Validate read-only Cloudflare credentials
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_READONLY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_READONLY_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
       - name: Verify Wrangler config and pinned CLI
         run: |
