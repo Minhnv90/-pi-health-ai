@@ -64,3 +64,15 @@ test("HEALTH Cloudflare account audit uses read-only token and read-only command
   assert.match(workflow, /deployments list --name pi-health-ai-staging/);
   assert.doesNotMatch(workflow, /^\s*npx .*wrangler (deploy|d1 migrations apply|d1 execute|kv key put|kv key delete)/m);
 });
+
+test("HEALTH live staging smoke uses strict failure handling and validates allowed and denied CORS", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const workflow = await readFile(new URL("../.github/workflows/health-live-staging-smoke.yml", import.meta.url), "utf8");
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /set -euo pipefail/);
+  assert.match(workflow, /probe cors_allowed/);
+  assert.match(workflow, /probe cors_denied/);
+  assert.match(workflow, /test "\$code" = 403/);
+  assert.match(workflow, /memory_unauth/);
+  assert.match(workflow, /consent_guard/);
+});
