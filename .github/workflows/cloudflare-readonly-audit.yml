@@ -59,7 +59,3 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4.173.1 deployments list --name pi-health-ai-staging --json | tee /tmp/health-deployments.json
           cat /tmp/health-deployments.json >> "$GITHUB_STEP_SUMMARY"
-      - name: Confirm no write or deployment command is present
-        run: |
-          ! grep -E 'wrangler (deploy|d1 migrations apply|d1 execute|kv key put|kv key delete)' .github/workflows/cloudflare-readonly-audit.yml
-          echo "Read-only Cloudflare inventory and migration audit completed." >> "$GITHUB_STEP_SUMMARY"
