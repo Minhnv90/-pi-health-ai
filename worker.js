@@ -151,7 +151,10 @@ async function handleKnowledge(request, env, headers, url) {
     const auth = request.headers.get("Authorization") || "";
     if (!env.KNOWLEDGE_REVIEWER_TOKEN || !secureTokenEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.KNOWLEDGE_REVIEWER_TOKEN) || secureTokenEqual(env.KNOWLEDGE_REVIEWER_TOKEN, env.KNOWLEDGE_ADMIN_TOKEN || "")) return Response.json({ error: "Independent reviewer authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
-    let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+    const parsed = await readJsonLimited(request, 8192);
+    if (parsed.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsed.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsed.value;
     const id = safeText(body.id, 120);
     const reviewer = reviewerId(env);
     if (!reviewer) return Response.json({ error: "Reviewer identity is not configured." }, { status: 503, headers });
@@ -277,7 +280,10 @@ async function handleKnowledge(request, env, headers, url) {
     const auth = request.headers.get("Authorization") || "";
     if (!env.KNOWLEDGE_ADMIN_TOKEN || !secureTokenEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.KNOWLEDGE_ADMIN_TOKEN)) return Response.json({ error: "Admin authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
-    let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+    const parsed = await readJsonLimited(request, 96 * 1024);
+    if (parsed.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsed.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsed.value;
     const record = body.record || {};
     const id = safeText(record.id, 120);
     const title = safeText(record.title, 300);
