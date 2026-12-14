@@ -25,3 +25,19 @@ test("primary and explicit staging Wrangler configs both declare the required st
     assert.match(config, /\[\[ratelimits\]\][\s\S]*?name\s*=\s*"AI_RATE_LIMITER"[\s\S]*?namespace_id\s*=\s*"2004"[\s\S]*?\[ratelimits\.simple\][\s\S]*?limit\s*=\s*8[\s\S]*?period\s*=\s*60/);
   }
 });
+
+test("HEALTH staging deploy is manual-only and pinned to isolated staging resources", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const workflow = await readFile(new URL("../.github/workflows/deploy-health-staging.yml", import.meta.url), "utf8");
+  const config = await readFile(new URL("../wrangler.staging.toml", import.meta.url), "utf8");
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s*push:/m);
+  assert.match(workflow, /environment: staging/);
+  assert.match(workflow, /wranglerVersion: "4\.173\.1"/);
+  assert.match(workflow, /deploy --config wrangler\.staging\.toml/);
+  assert.doesNotMatch(workflow, /d1 migrations apply|d1 execute/);
+  assert.match(config, /^name = "pi-health-ai-staging"$/m);
+  assert.match(config, /^database_name = "health-si-knowledge-staging"$/m);
+  assert.match(config, /^database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"$/m);
+  assert.match(config, /^id = "629eb30b9af743fe9d433e348c42149b"$/m);
+});
