@@ -109,7 +109,7 @@ function makeDb(seed = [], seedEvents = []) {
                   typeof row.review_due_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(row.review_due_at) &&
                   new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at &&
                   Date.parse(row.review_due_at) > Date.now() &&
-                  terms.some(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)));
+                  terms.every(term => [row.title, row.summary, row.body, row.tags].some(value => String(value || "").toLowerCase().includes(term)));
               });
               return { results: rows.slice(0, values.at(-1)) };
             }
@@ -300,6 +300,34 @@ test("RAG retrieval requires a current independent approval audit event as well 
   const result = await call(db, "/api/knowledge/search", { query: "fever" });
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.data.records.map(row => row.id), ["eligible"]);
+});
+
+test("RAG requires all meaningful query terms and rejects generic-token false positives", async () => {
+  const eligible = sample("eligible-all-terms", {
+    approval_status: "approved", rag_enabled: 1, created_by: ADMIN_ID, reviewer: REVIEWER_ID,
+    approved_by: REVIEWER_ID, approved_at: "2026-12-11T00:00:00Z",
+    review_action: "approve", reviewed_by: REVIEWER_ID, reviewed_at: "2026-12-11T00:00:00Z",
+    version: 2, last_transition_id: "eligible-all-terms-approve"
+  });
+  const audit = {
+    event_id: "event-eligible-all-terms", knowledge_id: "eligible-all-terms",
+    transition_id: "eligible-all-terms-approve", record_version: 2,
+    from_status: "needs_review", to_status: "approved", action: "approve",
+    actor_id: REVIEWER_ID, author_id: ADMIN_ID, reason_code: "SOURCE_VERIFIED", rag_enabled: 1
+  };
+  const db = makeDb([eligible], [audit]);
+
+  const matching = await call(db, "/api/knowledge/search", { query: "fever immune" });
+  assert.equal(matching.response.status, 200);
+  assert.deepEqual(matching.data.records.map(row => row.id), ["eligible-all-terms"]);
+
+  const partial = await call(db, "/api/knowledge/search", { query: "fever impossibletoken" });
+  assert.equal(partial.response.status, 200);
+  assert.equal(partial.data.count, 0);
+
+  const generic = await call(db, "/api/knowledge/search", { query: "health-si-rag-no-match-987654" });
+  assert.equal(generic.response.status, 200);
+  assert.equal(generic.data.count, 0);
 });
 
 test("RAG excludes legacy approved rows even if rag_enabled is accidentally set without a matching audit event", async () => {
