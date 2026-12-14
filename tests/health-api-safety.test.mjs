@@ -389,3 +389,22 @@ test("HEALTH SI readiness fails closed when the review batch guard or independen
   assert.ok(reviewerStatus.missing_config.some(item => item.includes("KNOWLEDGE_REVIEWER_TOKEN")));
   assert.equal(reviewerStatus.ready, false);
 });
+
+test("HEALTH knowledge search, reviewer and ingestion routes bound streamed JSON bodies", async () => {
+  let dbCalls = 0;
+  const env = { ...baseEnv(), KNOWLEDGE_DB: {
+    prepare() { dbCalls += 1; return { first: async () => ({ ok: 1 }), bind: () => ({ all: async () => ({ results: [] }) }) }; }
+  }};
+  const makeJson = (path, body, authorization = "") => new Request("https://health-staging.example" + path, {
+    method: "POST",
+    headers: { Origin: "https://minhnv90.github.io", "Content-Type": "application/json", ...(authorization ? { Authorization: authorization } : {}) },
+    body: JSON.stringify(body)
+  });
+  const search = await worker.fetch(makeJson("/api/knowledge/search", { query: "x".repeat(5000) }), env, {});
+  assert.equal(search.status, 413);
+  const review = await worker.fetch(makeJson("/api/admin/knowledge/review", { id: "record-1", reason: "x".repeat(9000) }, "Bearer synthetic-reviewer-token"), env, {});
+  assert.equal(review.status, 413);
+  const ingest = await worker.fetch(makeJson("/api/admin/knowledge/upsert", { record: { id: "record-2", title: "Large record", body: "x".repeat(100000) } }, "Bearer synthetic-admin-token"), env, {});
+  assert.equal(ingest.status, 413);
+  assert.equal(dbCalls, 0);
+});
