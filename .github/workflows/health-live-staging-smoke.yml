@@ -26,7 +26,7 @@ jobs:
 
           probe status "$base/api/status"
           test "$code" = 200
-          jq -e '.service == "HEALTH SI" and .ready == true and .pi_network == "testnet" and .checks.ai == true and .checks.rate_limiter == true and .checks.knowledge_schema == true and .checks.knowledge_review_schema == true and .checks.memory_kv_read == true' /tmp/health-body >/dev/null
+          jq -e '.service == "Health SI" and .ready == true and .pi_network == "testnet" and .checks.ai == true and .checks.rate_limiter == true and .checks.knowledge_schema == true and .checks.knowledge_review_schema == true and .checks.memory_kv_read == true' /tmp/health-body >/dev/null
           jq -r '"Release: " + .release' /tmp/health-body >> "$GITHUB_STEP_SUMMARY"
 
           probe pi_config -H "Origin: $origin" "$base/api/pi/config"
