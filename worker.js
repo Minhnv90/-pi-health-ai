@@ -77,7 +77,7 @@ const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked",
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
 const safeActorId = (value) => {
   const id = safeText(value, 200);
-  return id && !/[\\u0000-\\u001F\\u007F-\\u009F]/u.test(id) ? id : "";
+  return id && !/[\u0000-\u001F\u007F-\u009F]/u.test(id) ? id : "";
 };
 const adminId = (env) => safeActorId(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? env.KNOWLEDGE_ADMIN_ID);
 const reviewerId = (env) => safeActorId(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? env.KNOWLEDGE_REVIEWER_ID);
