@@ -59,6 +59,7 @@ test("HEALTH Cloudflare account audit uses read-only token and read-only command
   assert.doesNotMatch(workflow, /^\s*push:/m);
   assert.match(workflow, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_READONLY_API_TOKEN \}\}/);
   assert.match(workflow, /d1 list --json/);
+  assert.match(workflow, /d1 info health-si-knowledge-staging/);
   assert.match(workflow, /kv namespace list/);
   assert.match(workflow, /d1 migrations list health-si-knowledge-staging --remote/);
   assert.match(workflow, /deployments list --name pi-health-ai-staging/);
