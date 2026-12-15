@@ -357,3 +357,61 @@ test("append-only triggers reject UPDATE and DELETE of review events", async () 
     assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 1);
   } finally { db.close(); }
 });
+
+// PR46 actor identity rejects control characters before database writes
+for (const [label, invalidId] of [
+  ["C0", "\u0000admin"],
+  ["C0-leading-tab", "\u0009admin"],
+  ["C0-trailing-newline", "admin\u000A"],
+  ["C1", "\u0085admin"]
+]) {
+  test(`PR46 admin actor ID rejects ${label} control characters without writing`, async () => {
+    const db = makeDb();
+    try {
+      const result = await call(
+        db,
+        "/api/admin/knowledge/upsert",
+        { record: sample("invalid-admin-" + label) },
+        ADMIN_TOKEN,
+        { KNOWLEDGE_ADMIN_ACTOR_ID: invalidId }
+      );
+      assert.equal(result.response.status, 503);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge").get().n, 0);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n, 0);
+    } finally { db.close(); }
+  });
+
+  test(`PR46 reviewer actor ID rejects ${label} control characters without review writes`, async () => {
+    const db = makeDb();
+    try {
+      await submit(db, "invalid-reviewer-" + label);
+      const before = db.prepare(
+        "SELECT version, approval_status, rag_enabled FROM health_knowledge WHERE id=?"
+      ).get("invalid-reviewer-" + label);
+
+      const result = await call(
+        db,
+        "/api/admin/knowledge/review",
+        {
+          id: "invalid-reviewer-" + label,
+          action: "approve",
+          expected_version: 1,
+          transition_id: "invalid_reviewer_" + label,
+          reason_code: "SOURCE_VERIFIED"
+        },
+        REVIEWER_TOKEN,
+        { KNOWLEDGE_REVIEWER_ACTOR_ID: invalidId }
+      );
+
+      assert.equal(result.response.status, 503);
+      const after = db.prepare(
+        "SELECT version, approval_status, rag_enabled FROM health_knowledge WHERE id=?"
+      ).get("invalid-reviewer-" + label);
+      assert.deepEqual({ ...after }, { ...before });
+      assert.equal(
+        db.prepare("SELECT count(*) AS n FROM health_knowledge_review_events").get().n,
+        0
+      );
+    } finally { db.close(); }
+  });
+}
