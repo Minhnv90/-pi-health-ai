@@ -23,38 +23,56 @@ jobs:
           set -euo pipefail
           base=https://pi-health-ai-staging.nguyenminh2290.workers.dev
           origin=https://healthcarebecbfa6251.pinet.com
+          failures=0
+
+          check() {
+            name="$1"; shift
+            if "$@"; then
+              echo "$name: PASS"
+              echo "$name: PASS" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$name: FAIL"
+              echo "$name: FAIL" >> "$GITHUB_STEP_SUMMARY"
+              failures=$((failures + 1))
+            fi
+          }
+
           probe() {
             name="$1"; shift
             code=$(curl -sS --max-time 25 -D /tmp/health-headers -o /tmp/health-body -w '%{http_code}' "$@") || code=network_error
-            echo "$name: $code"
-            echo "$name: $code" >> "$GITHUB_STEP_SUMMARY"
+            echo "$name HTTP: $code"
+            echo "$name HTTP: $code" >> "$GITHUB_STEP_SUMMARY"
           }
 
           probe status "$base/api/status"
-          test "$code" = 200
-          jq -e '.service == "Health SI" and .ready == true and .release == "health-si-staging-20261214-hardening2" and .pi_network == "testnet" and .checks.ai == true and .checks.rate_limiter == true and .checks.knowledge_schema == true and .checks.knowledge_review_schema == true and .checks.memory_kv_read == true' /tmp/health-body >/dev/null
-          jq -r '"Release: " + .release' /tmp/health-body >> "$GITHUB_STEP_SUMMARY"
+          check status_http test "$code" = 200
+          check status_ready jq -e '.service == "Health SI" and .ready == true and .pi_network == "testnet" and .checks.ai == true and .checks.rate_limiter == true and .checks.knowledge_schema == true and .checks.knowledge_review_schema == true and .checks.memory_kv_read == true' /tmp/health-body
+          release=$(jq -r '.release // "missing"' /tmp/health-body 2>/dev/null || echo unavailable)
+          echo "Observed staging release: $release" | tee -a "$GITHUB_STEP_SUMMARY"
+          check exact_release test "$release" = "health-si-staging-20261214-hardening2"
 
           probe pi_config -H "Origin: $origin" "$base/api/pi/config"
-          test "$code" = 200
-          jq -e '.network == "testnet" and .sandbox == true' /tmp/health-body >/dev/null
+          check pi_config_http test "$code" = 200
+          check pi_config_testnet jq -e '.network == "testnet" and .sandbox == true' /tmp/health-body
 
           probe cors_allowed -X OPTIONS -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type,authorization' "$base/api/health-assist"
-          test "$code" = 204
-          tr -d '\r' < /tmp/health-headers | grep -Fix "access-control-allow-origin: $origin"
+          check cors_allowed_http test "$code" = 204
+          check cors_allowed_header grep -Fix "access-control-allow-origin: $origin" < <(tr -d '\r' < /tmp/health-headers)
 
           probe cors_denied -X OPTIONS -H 'Origin: https://invalid.example' -H 'Access-Control-Request-Method: POST' "$base/api/health-assist"
-          test "$code" = 403
-          if grep -qi '^access-control-allow-origin:' /tmp/health-headers; then echo 'Unexpected CORS authorization on denied origin'; exit 1; fi
+          check cors_denied_http test "$code" = 403
+          check cors_denied_no_allow_origin bash -c '! grep -qi "^access-control-allow-origin:" /tmp/health-headers'
 
           probe consent_guard -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"question":"Synthetic staging consent guard check","consent":false}' "$base/api/health-assist"
-          test "$code" = 400
-          jq -e '(.error | type == "string")' /tmp/health-body >/dev/null
-          echo 'Consent guard: PASS; AI inference was not invoked.' >> "$GITHUB_STEP_SUMMARY"
+          check consent_guard_http test "$code" = 400
+          check consent_guard_body jq -e '(.error | type == "string")' /tmp/health-body
 
           probe memory_unauth -X POST -H "Origin: $origin" -H 'Content-Type: application/json' -d '{"action":"read","consent":true}' "$base/api/memory"
-          test "$code" = 401
-          jq -e '(.error | type == "string")' /tmp/health-body >/dev/null
-          echo 'Memory unauthenticated guard: PASS; KV was not accessed.' >> "$GITHUB_STEP_SUMMARY"
+          check memory_unauth_http test "$code" = 401
+          check memory_unauth_body jq -e '(.error | type == "string")' /tmp/health-body
 
+          if [ "$failures" -gt 0 ]; then
+            echo "Read-only staging smoke: $failures check(s) failed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           echo 'Read-only staging smoke PASS. AI inference, verified Pi login, Memory CRUD, RAG data correctness and Cron execution remain untested by this smoke.' >> "$GITHUB_STEP_SUMMARY"
