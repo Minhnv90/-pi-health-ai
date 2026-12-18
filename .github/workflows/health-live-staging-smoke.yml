@@ -7,6 +7,10 @@ on:
       - fix/health-si-integrated-staging-20261212
     paths:
       - ".github/workflows/health-live-staging-smoke.yml"
+      - "worker.js"
+      - "modules/**"
+      - "wrangler.staging.toml"
+      - "migrations/**"
   workflow_dispatch:
 
 permissions:
