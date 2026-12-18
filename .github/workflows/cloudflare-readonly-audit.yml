@@ -7,6 +7,10 @@ on:
       - fix/health-si-integrated-staging-20261212
     paths:
       - ".github/workflows/cloudflare-readonly-audit.yml"
+      - "wrangler.staging.toml"
+      - "migrations/**"
+      - "worker.js"
+      - "modules/**"
   workflow_dispatch:
 
 permissions:
