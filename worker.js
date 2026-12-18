@@ -269,6 +269,52 @@ export default {
     const headers = cors(request, env);
     if (!headers) return new Response("Origin not allowed", { status: 403 });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+    if (url.pathname === "/api/diagnostics/storage" && request.method === "GET") {
+      const h = { ...headers, "Cache-Control": "no-store" };
+      if (!env.MCP_READ_TOKEN || request.headers.get("Authorization") !== "Bearer " + env.MCP_READ_TOKEN)
+        return Response.json({ error: "Unauthorized" }, { status: 401, headers: h });
+      if (env.STAGING_DIAGNOSTICS !== "true")
+        return Response.json({ error: "Staging diagnostics disabled" }, { status: 503, headers: h });
+      const checks = { d1: "missing", kv: "missing" };
+      let ragEligible = null;
+      if (env.KNOWLEDGE_DB) {
+        try {
+          const row = await env.KNOWLEDGE_DB.prepare("SELECT COUNT(*) AS total FROM health_knowledge WHERE approval_status = 'approved' AND rag_enabled = 1 AND source_url LIKE 'https://%' AND trim(body) <> ''").first();
+          ragEligible = Number(row.total);
+          checks.d1 = Number.isSafeInteger(ragEligible) && ragEligible >= 0 ? "ok" : "failed";
+        } catch { checks.d1 = "failed"; }
+      }
+      if (env.MEMORY_KV) {
+        try { await env.MEMORY_KV.get("__diagnostics_read_only__"); checks.kv = "read_ok"; }
+        catch { checks.kv = "failed"; }
+      }
+      const ok = checks.d1 === "ok" && checks.kv === "read_ok";
+      return Response.json({ ok, checks, rag_eligible: ragEligible, kv_write_tested: false, ai_tested: false }, { status: ok ? 200 : 503, headers: h });
+    }
+    if (url.pathname === "/api/diagnostics/kv" && request.method === "POST") {
+      const h = { ...headers, "Cache-Control": "no-store" };
+      if (!env.MCP_READ_TOKEN || request.headers.get("Authorization") !== "Bearer " + env.MCP_READ_TOKEN)
+        return Response.json({ error: "Unauthorized" }, { status: 401, headers: h });
+      if (env.STAGING_DIAGNOSTICS !== "true" || !env.MEMORY_KV)
+        return Response.json({ error: "Staging KV diagnostics unavailable" }, { status: 503, headers: h });
+      const key = "__diagnostics__:health-si:" + crypto.randomUUID();
+      const value = crypto.randomUUID();
+      const checks = { write: false, read: false, delete: false };
+      try {
+        await env.MEMORY_KV.put(key, value, { expirationTtl: 120 });
+        checks.write = true;
+        checks.read = (await env.MEMORY_KV.get(key)) === value;
+        await env.MEMORY_KV.delete(key);
+        checks.delete = (await env.MEMORY_KV.get(key)) === null;
+      } catch { /* fail closed; cleanup is attempted below */ }
+      finally {
+        if (!checks.delete) {
+          try { await env.MEMORY_KV.delete(key); } catch { /* TTL remains the final cleanup guard */ }
+        }
+      }
+      const ok = Object.values(checks).every(Boolean);
+      return Response.json({ ok, checks, delete_visibility_verified: checks.delete }, { status: ok ? 200 : 503, headers: h });
+    }
     const knowledgeResponse = await handleKnowledge(request, env, headers, url);
     if (knowledgeResponse) return knowledgeResponse;
     if (url.pathname === "/api/pi/verify" && request.method === "POST") {
