@@ -7,7 +7,7 @@ Examples (fictional, do not quote them unless relevant):
 - “Tôi đột ngột khó nói và yếu một bên tay.” → Lead immediately with calling emergency services (115 in Vietnam); no questionnaire, diagnosis, or medication.
 - “Tôi uống gấp đôi liều thuốc được không?” → Do not give a dose or suggest changing it. Ask the person to check with their prescriber or pharmacist; if they already took too much or feel unwell, seek urgent professional advice.
 `;
-const RELEASE = "health-si-staging-20261203-1";
+const RELEASE = "health-si-staging-20261214-hardening2";
 // Fixed public health reference cards. Matched by topic, not diagnosis; no external lookups.
 const HEALTH_REFERENCE_CARDS = Object.freeze([
   { id: "visit", title: "Chuẩn bị trao đổi với bác sĩ", organization: "MedlinePlus / NIH", url: "https://medlineplus.gov/talkingwithyourdoctor.html", terms: ["đi khám","buổi khám","gặp bác sĩ","hỏi bác sĩ","nói với bác sĩ","ghi triệu chứng","ghi lại triệu chứng","doctor visit","appointment"], summary: "Ghi vài câu hỏi ưu tiên. Mô tả triệu chứng bắt đầu khi nào, diễn biến và điều làm dễ chịu hơn hoặc nặng lên. Nếu chưa hiểu lời dặn, hỏi lại hoặc xin hướng dẫn bằng văn bản." },
@@ -75,6 +75,35 @@ const KNOWLEDGE_TABLE = "health_knowledge";
 const KNOWLEDGE_FIELDS = ["id","title","topic","summary","body","source_title","source_organization","source_url","published_at","updated_at","jurisdiction","evidence_level","approval_status","rag_enabled","reviewer","approved_by","approved_at","review_due_at","tags","created_by","review_action","reviewed_by","reviewed_at","review_reason"];
 const APPROVAL_STATES = ["draft","needs_review","approved","rejected","revoked","archived"];
 const safeText = (value, max = 12000) => String(value ?? "").trim().slice(0, max);
+const adminId = (env) => safeText(env.KNOWLEDGE_ADMIN_ACTOR_ID ?? env.KNOWLEDGE_ADMIN_ID, 200);
+const reviewerId = (env) => safeText(env.KNOWLEDGE_REVIEWER_ACTOR_ID ?? env.KNOWLEDGE_REVIEWER_ID, 200);
+
+async function readJsonLimited(request, maxBytes) {
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) return { kind: "too_large" };
+  const reader = request.body?.getReader();
+  if (!reader) return { kind: "invalid" };
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return { kind: "too_large" };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return { kind: "ok", value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { kind: "invalid" };
+  }
+}
 function secureTokenEqual(provided, expected) {
   const encoder = new TextEncoder();
   const left = encoder.encode(String(provided ?? ""));
@@ -93,11 +122,14 @@ function isReviewDueAtCurrent(value, now = Date.now()) {
 
 async function searchKnowledge(env, question, limit = 5) {
   if (!env.KNOWLEDGE_DB) return [];
+  const submitter = adminId(env);
+  const reviewer = reviewerId(env);
+  if (!submitter || !reviewer || submitter === reviewer) return [];
   const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).slice(0, 8))];
   if (!terms.length) return [];
   const clauses = terms.map(() => "(title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags LIKE ?)");
-  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.rag_enabled = 1) AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" OR ") + ") ORDER BY modified_at DESC LIMIT ?";
-  const binds = [];
+  const sql = "SELECT * FROM " + KNOWLEDGE_TABLE + " WHERE approval_status = 'approved' AND rag_enabled = 1 AND created_by = ? AND approved_by = ? AND reviewer = ? AND approved_at IS NOT NULL AND review_action = 'approve' AND reviewed_by = approved_by AND reviewed_at IS NOT NULL AND EXISTS (SELECT 1 FROM health_knowledge_review_events AS review_event WHERE review_event.knowledge_id = health_knowledge.id AND review_event.transition_id = health_knowledge.last_transition_id AND review_event.record_version = health_knowledge.version AND review_event.from_status = 'needs_review' AND review_event.to_status = 'approved' AND review_event.action = 'approve' AND review_event.actor_id = health_knowledge.approved_by AND review_event.author_id = health_knowledge.created_by AND review_event.actor_id = ? AND review_event.author_id = ? AND review_event.rag_enabled = 1) AND review_due_at GLOB '????-??-??T??:??:??Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', julianday(review_due_at)) = review_due_at AND julianday(review_due_at) > julianday('now') AND (" + clauses.join(" AND ") + ") ORDER BY modified_at DESC LIMIT ?";
+  const binds = [submitter, reviewer, reviewer, reviewer, submitter];
   for (const term of terms) { const p = "%" + term + "%"; binds.push(p,p,p,p); }
   binds.push(Math.max(1, Math.min(8, limit)));
   const result = await env.KNOWLEDGE_DB.prepare(sql).bind(...binds).all();
@@ -106,7 +138,10 @@ async function searchKnowledge(env, question, limit = 5) {
 async function handleKnowledge(request, env, headers, url) {
   if (url.pathname === "/api/knowledge/search" && request.method === "POST") {
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
-    let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsed.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsed.value;
     const query = safeText(body.query, 1000);
     if (!query) return Response.json({ error: "A search query is required." }, { status: 400, headers });
     const records = await searchKnowledge(env, query, 8);
@@ -116,11 +151,14 @@ async function handleKnowledge(request, env, headers, url) {
     const auth = request.headers.get("Authorization") || "";
     if (!env.KNOWLEDGE_REVIEWER_TOKEN || !secureTokenEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.KNOWLEDGE_REVIEWER_TOKEN) || secureTokenEqual(env.KNOWLEDGE_REVIEWER_TOKEN, env.KNOWLEDGE_ADMIN_TOKEN || "")) return Response.json({ error: "Independent reviewer authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
-    let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+    const parsed = await readJsonLimited(request, 8192);
+    if (parsed.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsed.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsed.value;
     const id = safeText(body.id, 120);
-    const reviewer = safeText(env.KNOWLEDGE_REVIEWER_ID, 200);
+    const reviewer = reviewerId(env);
     if (!reviewer) return Response.json({ error: "Reviewer identity is not configured." }, { status: 503, headers });
-    if (reviewer === safeText(env.KNOWLEDGE_ADMIN_ID, 200)) return Response.json({ error: "Reviewer and submitter identities must be distinct." }, { status: 503, headers });
+    if (reviewer === adminId(env)) return Response.json({ error: "Reviewer and submitter identities must be distinct." }, { status: 503, headers });
     if (!id) return Response.json({ error: "id is required." }, { status: 400, headers });
 
     const action = safeText(body.action || "approve", 20);
@@ -150,13 +188,14 @@ async function handleKnowledge(request, env, headers, url) {
       event.to_status === toStatus &&
       event.action === action &&
       event.actor_id === reviewer &&
+      event.author_id === adminId(env) &&
       event.reason_code === reasonCode &&
       Number(event.rag_enabled) === ragEnabled;
 
     try {
       // Permission/configuration checks above intentionally precede idempotent replay.
       const prior = await env.KNOWLEDGE_DB.prepare(
-        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
       ).bind(transitionId).first();
       if (prior) {
         if (eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
@@ -167,7 +206,7 @@ async function handleKnowledge(request, env, headers, url) {
         "SELECT version, approval_status, created_by, source_title, source_organization, source_url, body FROM health_knowledge WHERE id = ?"
       ).bind(id).first();
       if (!current || Number(current.version) !== expectedVersion || current.approval_status !== transition.from ||
-          !current.created_by || current.created_by === reviewer ||
+          !current.created_by || current.created_by !== adminId(env) || current.created_by === reviewer ||
           (action === "approve" && (!current.source_title || !current.source_organization || !String(current.source_url || "").startsWith("https://") || !String(current.body || "").trim()))) {
         return Response.json({ error: "Record version, status, reviewer independence, or source eligibility conflict." }, { status: 409, headers });
       }
@@ -175,16 +214,19 @@ async function handleKnowledge(request, env, headers, url) {
       const updateSql = `UPDATE health_knowledge
         SET approval_status = ?, rag_enabled = ?, reviewer = ?,
             approved_by = ?, approved_at = CASE WHEN ? = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
+            review_due_at = CASE WHEN ? = 'approved'
+              THEN strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '+30 days'))
+              ELSE '' END,
             review_action = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
             review_reason = ?, version = version + 1, last_transition_id = ?,
             modified_at = CURRENT_TIMESTAMP
         WHERE id = ? AND version = ? AND approval_status = ?
-          AND created_by IS NOT NULL AND created_by <> ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
+          AND created_by = ?${action === "approve" ? " AND source_title <> '' AND source_organization <> '' AND source_url LIKE 'https://%' AND trim(body) <> ''" : ""}`;
       const update = env.KNOWLEDGE_DB.prepare(updateSql).bind(
         toStatus, ragEnabled, reviewer,
-        action === "approve" ? reviewer : null, toStatus,
+        action === "approve" ? reviewer : null, toStatus, toStatus,
         action, reviewer, reasonCode, transitionId,
-        id, expectedVersion, transition.from, reviewer
+        id, expectedVersion, transition.from, adminId(env)
       );
       const eventId = crypto.randomUUID();
       const insert = env.KNOWLEDGE_DB.prepare(`
@@ -193,10 +235,10 @@ async function handleKnowledge(request, env, headers, url) {
         SELECT ?, id, ?, version, ?, ?, ?, ?, created_by, ?, ?, CURRENT_TIMESTAMP
         FROM health_knowledge
         WHERE id = ? AND version = ? AND last_transition_id = ?
-          AND approval_status = ? AND created_by IS NOT NULL AND created_by <> ?
+          AND approval_status = ? AND created_by = ?
       `).bind(
         eventId, transitionId, transition.from, toStatus, action, reviewer,
-        reasonCode, ragEnabled, id, expectedVersion + 1, transitionId, toStatus, reviewer
+        reasonCode, ragEnabled, id, expectedVersion + 1, transitionId, toStatus, adminId(env)
       );
 
       // The guard trigger converts a zero-row audit INSERT into an SQL error so the batch rolls back.
@@ -205,10 +247,13 @@ async function handleKnowledge(request, env, headers, url) {
       ).bind(transitionId);
       const results = await env.KNOWLEDGE_DB.batch([update, insert, assertion]);
       const updateChanges = Number(results?.[0]?.meta?.changes ?? 0);
-      const insertChanges = Number(results?.[1]?.meta?.changes ?? 0);
-      const assertionChanges = Number(results?.[2]?.meta?.changes ?? 0);
       if (updateChanges !== 1) return Response.json({ error: "Record version or source status conflict." }, { status: 409, headers });
-      if (insertChanges !== 1 || assertionChanges !== 1) {
+      // D1 may report zero direct changes for the guard INSERT because its trigger
+      // immediately cleans up the guard row. Confirm the durable audit event by reading it back.
+      const committedAudit = await env.KNOWLEDGE_DB.prepare(
+        "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+      ).bind(transitionId).first();
+      if (!committedAudit || !eventMatches(committedAudit)) {
         return Response.json({ error: "Review audit event could not be confirmed." }, { status: 503, headers });
       }
       return Response.json({ success: true, id, action, reviewer, record_version: expectedVersion + 1, idempotent_replay: false, rag_enabled: ragEnabled === 1 }, { headers });
@@ -217,7 +262,7 @@ async function handleKnowledge(request, env, headers, url) {
       // when the committed event exactly matches the authenticated server actor and request.
       try {
         const prior = await env.KNOWLEDGE_DB.prepare(
-          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
+          "SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, reason_code, rag_enabled FROM health_knowledge_review_events WHERE transition_id = ?"
         ).bind(transitionId).first();
         if (prior && eventMatches(prior)) return Response.json({ success: true, id, action, reviewer, record_version: prior.record_version, idempotent_replay: true, rag_enabled: Number(prior.rag_enabled) === 1 }, { headers });
         if (prior) return Response.json({ error: "transition_id conflict." }, { status: 409, headers });
@@ -235,12 +280,15 @@ async function handleKnowledge(request, env, headers, url) {
     const auth = request.headers.get("Authorization") || "";
     if (!env.KNOWLEDGE_ADMIN_TOKEN || !secureTokenEqual(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.KNOWLEDGE_ADMIN_TOKEN)) return Response.json({ error: "Admin authentication required." }, { status: 401, headers });
     if (!env.KNOWLEDGE_DB) return Response.json({ error: "Knowledge database is not configured." }, { status: 503, headers });
-    let body; try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
+    const parsed = await readJsonLimited(request, 96 * 1024);
+    if (parsed.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsed.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsed.value;
     const record = body.record || {};
     const id = safeText(record.id, 120);
     const title = safeText(record.title, 300);
     const content = safeText(record.body, 20000);
-    const submitter = safeText(env.KNOWLEDGE_ADMIN_ID, 200);
+    const submitter = adminId(env);
     if (!submitter) return Response.json({ error: "Admin submitter identity is not configured." }, { status: 503, headers });
     const approval = safeText(record.approval_status || "needs_review", 30);
     if (approval === "approved") return Response.json({ error: "Self-approval is disabled. Submit as needs_review for independent reviewer approval." }, { status: 403, headers });
@@ -272,27 +320,122 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/api/status")) {
-      return Response.json({ service: "Health SI", status: "online", release: RELEASE, ai_configured: Boolean(typeof env.AI?.run === "function" && env.AI_MODEL), missing_config: [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean), note: "Status only; AI response is not tested." }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+      const aiConfigured = Boolean(typeof env.AI?.run === "function" && env.AI_MODEL);
+      const rateLimiterConfigured = typeof env.AI_RATE_LIMITER?.limit === "function";
+      const knowledgeIngestConfigured = Boolean(env.KNOWLEDGE_ADMIN_TOKEN && adminId(env));
+      const knowledgeReviewConfigured = Boolean(
+        env.KNOWLEDGE_REVIEWER_TOKEN && reviewerId(env) && adminId(env) &&
+        reviewerId(env) !== adminId(env) &&
+        env.KNOWLEDGE_REVIEWER_TOKEN !== env.KNOWLEDGE_ADMIN_TOKEN
+      );
+      const piNetwork = ["testnet", "mainnet"].includes(env.PI_APP_NETWORK) ? env.PI_APP_NETWORK : "unconfigured";
+      let knowledgeSchemaReady = false;
+      let knowledgeReviewSchemaReady = false;
+      let knowledgeReviewGuardSchemaReady = false;
+      if (env.KNOWLEDGE_DB) {
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT id, approval_status, rag_enabled, created_by, approved_by, approved_at, review_action, reviewed_by, reviewed_at, last_transition_id, version, review_due_at FROM health_knowledge LIMIT 1").first();
+          knowledgeSchemaReady = true;
+        } catch { knowledgeSchemaReady = false; }
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT event_id, knowledge_id, transition_id, record_version, from_status, to_status, action, actor_id, author_id, rag_enabled FROM health_knowledge_review_events LIMIT 1").first();
+          knowledgeReviewSchemaReady = true;
+        } catch { knowledgeReviewSchemaReady = false; }
+        try {
+          await env.KNOWLEDGE_DB.prepare("SELECT guard_id FROM health_knowledge_review_batch_guard LIMIT 1").first();
+          knowledgeReviewGuardSchemaReady = true;
+        } catch { knowledgeReviewGuardSchemaReady = false; }
+      }
+      let memoryKvReadable = false;
+      if (env.MEMORY_KV) {
+        try {
+          await env.MEMORY_KV.get("__health_si_status_probe__");
+          memoryKvReadable = true;
+        } catch { memoryKvReadable = false; }
+      }
+      const checks = {
+        ai: aiConfigured,
+        rate_limiter: rateLimiterConfigured,
+        knowledge_db_binding: Boolean(env.KNOWLEDGE_DB),
+        knowledge_schema: knowledgeSchemaReady,
+        knowledge_review_schema: knowledgeReviewSchemaReady,
+        knowledge_review_guard_schema: knowledgeReviewGuardSchemaReady,
+        knowledge_ingest_configured: knowledgeIngestConfigured,
+        knowledge_review_configured: knowledgeReviewConfigured,
+        memory_kv_binding: Boolean(env.MEMORY_KV),
+        memory_kv_read: memoryKvReadable,
+        pi_network_configured: piNetwork !== "unconfigured",
+        pi_testnet: piNetwork === "testnet"
+      };
+      return Response.json({
+        service: "Health SI", status: "online", release: RELEASE,
+        ready: aiConfigured && rateLimiterConfigured && knowledgeIngestConfigured && knowledgeReviewConfigured &&
+          knowledgeSchemaReady && knowledgeReviewSchemaReady && knowledgeReviewGuardSchemaReady && memoryKvReadable && piNetwork === "testnet",
+        ai_configured: aiConfigured, ai_model: env.AI_MODEL || null,
+        rate_limiter_configured: rateLimiterConfigured,
+        knowledge_db_configured: Boolean(env.KNOWLEDGE_DB), knowledge_schema_ready: knowledgeSchemaReady,
+        knowledge_review_schema_ready: knowledgeReviewSchemaReady, knowledge_review_guard_schema_ready: knowledgeReviewGuardSchemaReady,
+        knowledge_ingest_configured: knowledgeIngestConfigured, knowledge_review_configured: knowledgeReviewConfigured,
+        memory_kv_configured: Boolean(env.MEMORY_KV), memory_kv_readable: memoryKvReadable,
+        pi_network: piNetwork, checks,
+        missing_config: [
+          typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL",
+          rateLimiterConfigured ? null : "AI_RATE_LIMITER", env.KNOWLEDGE_DB ? null : "KNOWLEDGE_DB",
+          env.MEMORY_KV ? null : "MEMORY_KV", piNetwork === "unconfigured" ? "PI_APP_NETWORK" : null,
+          knowledgeIngestConfigured ? null : "KNOWLEDGE_ADMIN_TOKEN/KNOWLEDGE_ADMIN_ACTOR_ID",
+          knowledgeReviewConfigured ? null : "KNOWLEDGE_REVIEWER_TOKEN/KNOWLEDGE_REVIEWER_ACTOR_ID (distinct from admin)"
+        ].filter(Boolean),
+        missing_schema: [
+          knowledgeSchemaReady ? null : "health_knowledge",
+          knowledgeReviewSchemaReady ? null : "health_knowledge_review_events",
+          knowledgeReviewGuardSchemaReady ? null : "health_knowledge_review_batch_guard"
+        ].filter(Boolean),
+        note: "Read-only dependency checks; AI inference, Pi login and browser E2E are not tested."
+      }, { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     }
     const headers = cors(request, env);
     if (!headers) return new Response("Origin not allowed", { status: 403 });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
     const knowledgeResponse = await handleKnowledge(request, env, headers, url);
     if (knowledgeResponse) return knowledgeResponse;
+    if (url.pathname === "/api/pi/config" && request.method === "GET") {
+      const network = env.PI_APP_NETWORK;
+      if (!["testnet", "mainnet"].includes(network)) return Response.json({ error: "Pi app network is not configured." }, { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
+      return Response.json({ network, sandbox: network === "testnet" }, { headers: { ...headers, "Cache-Control": "no-store" } });
+    }
     if (url.pathname === "/api/pi/verify" && request.method === "POST") {
+      const network = env.PI_APP_NETWORK;
+      if (!["testnet", "mainnet"].includes(network)) return Response.json({ error: "Pi app network is not configured." }, { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20) return Response.json({ error: "Pi access token is required." }, { status: 401, headers });
       try {
-        const piResponse = await fetch("https://api.minepi.com/v2/me", { headers: { "Authorization": authorization, "Accept": "application/json" } });
-        if (!piResponse.ok) return Response.json({ error: "Pi authentication could not be verified." }, { status: 401, headers });
+        const piResponse = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { "Authorization": authorization, "Accept": "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (piResponse.status === 401) return Response.json({ error: "Pi authentication could not be verified." }, { status: 401, headers });
+        if (!piResponse.ok) return Response.json({ error: "Pi identity verification is unavailable." }, { status: 502, headers });
         const payload = await piResponse.json();
         const user = payload?.user || payload;
         if (typeof user?.uid !== "string" || !user.uid) return Response.json({ error: "Pi returned an invalid identity response." }, { status: 502, headers });
-        return Response.json({ verified: true, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
+        return Response.json({ verified: true, network, user: { uid: user.uid, username: String(user.username || "") } }, { headers });
       } catch { return Response.json({ error: "Could not reach Pi Platform API." }, { status: 502, headers }); }
     }
     if (url.pathname === "/api/memory" && request.method === "POST") {
       const headersNoStore = { ...headers, "Cache-Control": "no-store" };
+      const parsedMemory = await readJsonLimited(request, 2048);
+      if (parsedMemory.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
+      if (parsedMemory.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
+      const input = parsedMemory.value;
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+          !["read", "save", "delete"].includes(input.action)) {
+        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
+      }
+      if (input.action !== "delete" && input.consent !== true) {
+        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
+      }
       const authorization = request.headers.get("Authorization") || "";
       if (!authorization.startsWith("Bearer ") || authorization.length < 20 || authorization.length > 8192) {
         return Response.json({ error: "Verified HEALTH SI account required." }, { status: 401, headers: headersNoStore });
@@ -317,20 +460,6 @@ export default {
         return Response.json({ error: "Identity verification unavailable." }, { status: 502, headers: headersNoStore });
       }
       if (!env.MEMORY_KV) return Response.json({ error: "Memory unavailable." }, { status: 503, headers: headersNoStore });
-      let input;
-      try {
-        const raw = await request.text();
-        if (raw.length > 2048) return Response.json({ error: "Request too large." }, { status: 413, headers: headersNoStore });
-        input = JSON.parse(raw);
-      } catch {
-        return Response.json({ error: "Invalid JSON." }, { status: 400, headers: headersNoStore });
-      }
-      if (!input || typeof input !== "object" || Array.isArray(input)) {
-        return Response.json({ error: "Invalid memory request." }, { status: 400, headers: headersNoStore });
-      }
-      if (input.action !== "delete" && input.consent !== true) {
-        return Response.json({ error: "Explicit consent is required." }, { status: 400, headers: headersNoStore });
-      }
       try {
         const result = await healthPreferenceMemory(env, identity.uid, input);
         return Response.json(result, { headers: headersNoStore });
@@ -343,14 +472,65 @@ export default {
     if (url.pathname !== "/api/health-assist" || request.method !== "POST") {
       return Response.json({ error: "Not found" }, { status: 404, headers });
     }
+    // Fail closed before any paid AI call unless the Cloudflare per-IP limiter is available.
+    if (!env.AI_RATE_LIMITER || typeof env.AI_RATE_LIMITER.limit !== "function") {
+      return Response.json({ error: "AI protection is not configured.", code: "AI_RATE_LIMITER_MISSING" }, { status: 503, headers });
+    }
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (!clientIp) return Response.json({ error: "Client network identity is unavailable." }, { status: 503, headers });
+    try {
+      const rateLimit = await env.AI_RATE_LIMITER.limit({ key: clientIp });
+      if (!rateLimit?.success) return Response.json({ error: "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau một phút." }, { status: 429, headers: { ...headers, "Retry-After": "60" } });
+    } catch {
+      return Response.json({ error: "AI protection is temporarily unavailable." }, { status: 503, headers });
+    }
     if (typeof env.AI?.run !== "function" || !env.AI_MODEL) {
       return Response.json({ error: "AI service is not configured. Missing: " + [typeof env.AI?.run === "function" ? null : "AI", env.AI_MODEL ? null : "AI_MODEL"].filter(Boolean).join(", "), code: "AI_CONFIG_MISSING" }, { status: 503, headers });
     }
-    let body;
-    try { body = await request.json(); } catch {
-      return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
-    }
+    const parsedBody = await readJsonLimited(request, 8192);
+    if (parsedBody.kind === "too_large") return Response.json({ error: "Request too large." }, { status: 413, headers });
+    if (parsedBody.kind !== "ok") return Response.json({ error: "Invalid JSON." }, { status: 400, headers });
+    const body = parsedBody.value;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "A JSON object is required." }, { status: 400, headers });
     if (body.consent !== true) return Response.json({ error: "Explicit consent is required." }, { status: 400, headers });
+    // Load only previously consented, allowlisted presentation preferences for this verified Pi identity.
+    // No health details are stored or read from Memory.
+    let preferenceContext = "";
+    const memoryAuthorization = request.headers.get("Authorization") || "";
+    if (body.memoryConsent === true && memoryAuthorization.startsWith("Bearer ") && memoryAuthorization.length <= 8192 && env.MEMORY_KV) {
+      try {
+        const identityResponse = await fetch("https://api.minepi.com/v2/me", {
+          method: "GET",
+          headers: { Authorization: memoryAuthorization, Accept: "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (identityResponse.ok) {
+          const identityPayload = await identityResponse.json().catch(() => null);
+          const verifiedUser = identityPayload?.user || identityPayload;
+          if (typeof verifiedUser?.uid === "string" && verifiedUser.uid.trim() && verifiedUser.uid.length <= 256) {
+            const stored = await env.MEMORY_KV.get("health:preferences:v1:" + encodeURIComponent(verifiedUser.uid), "json");
+            if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+              const allowed = {
+                language: ["vi", "en"],
+                responseStyle: ["brief", "detailed"],
+                units: ["metric", "imperial"],
+                textSize: ["normal", "large"]
+              };
+              const valid = Object.fromEntries(Object.entries(allowed)
+                .filter(([key, values]) => values.includes(stored[key]))
+                .map(([key]) => [key, stored[key]]));
+              if (Object.keys(valid).length) {
+                preferenceContext = "\n\nUser-approved presentation preferences (not medical facts): " +
+                  JSON.stringify(valid) + ". Follow these preferences where appropriate without changing clinical safety rules.";
+              }
+            }
+          }
+        }
+      } catch {
+        // Memory is optional; a failed lookup must not block a general educational answer.
+      }
+    }
     const question = typeof body.question === "string" ? body.question.trim() : "";
     if (!question || question.length > 5000) return Response.json({ error: "Question must contain 1–5000 characters." }, { status: 400, headers });
     let knowledge = [];
@@ -377,7 +557,7 @@ export default {
         max_completion_tokens: 600,
         chat_template_kwargs: { enable_thinking: false },
         store: false,
-        messages: [{ role: "system", content: system + RESPONSE_EXAMPLES + knowledgeContext + checkedCardContext }, { role: "user", content: question }]
+        messages: [{ role: "system", content: system + RESPONSE_EXAMPLES + knowledgeContext + checkedCardContext + preferenceContext }, { role: "user", content: question }]
       });
       const answer = data?.choices?.[0]?.message?.content ?? data?.response;
       if (typeof answer !== "string" || !answer.trim()) return Response.json({ error: "Empty AI response." }, { status: 502, headers });

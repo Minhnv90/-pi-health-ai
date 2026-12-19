@@ -1,0 +1,55 @@
+name: HEALTH SI staging deploy
+
+on:
+  push:
+    branches:
+      - fix/health-si-integrated-staging-20261212
+    paths:
+      - ".github/workflows/deploy-health-staging.yml"
+      - "worker.js"
+      - "modules/**"
+      - "wrangler.staging.toml"
+      - "migrations/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: health-si-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/health-si-integrated-staging-20261212
+      - name: Verify isolated HEALTH staging resource IDs before deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'name = "pi-health-ai-staging"' wrangler.staging.toml
+          grep -Fx 'database_name = "health-si-knowledge-staging"' wrangler.staging.toml
+          grep -Fx 'database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"' wrangler.staging.toml
+          grep -Fx 'id = "629eb30b9af743fe9d433e348c42149b"' wrangler.staging.toml
+          grep -Fx 'namespace_id = "2004"' wrangler.staging.toml
+          grep -Fx 'crons = ["0 */6 * * *"]' wrangler.staging.toml
+          grep -Fx 'binding = "AI"' wrangler.staging.toml
+      - name: Validate staging credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub Actions secret: CLOUDFLARE_API_TOKEN (staging environment)."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing GitHub Actions secret: CLOUDFLARE_ACCOUNT_ID (staging environment)."; exit 1; }
+      - name: Deploy HEALTH SI staging Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.173.1"
+          command: deploy --config wrangler.staging.toml
