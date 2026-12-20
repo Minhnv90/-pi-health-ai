@@ -1,15 +1,6 @@
 name: HEALTH SI staging deploy
 
 on:
-  push:
-    branches:
-      - fix/health-si-integrated-staging-20261212
-    paths:
-      - ".github/workflows/deploy-health-staging.yml"
-      - "worker.js"
-      - "modules/**"
-      - "wrangler.staging.toml"
-      - "migrations/**"
   workflow_dispatch:
 
 permissions:
