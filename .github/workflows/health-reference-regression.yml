@@ -16,6 +16,7 @@ on:
       - fix/health-reference-match-regression-20261201
       - fix/health-reference-folding-20261201
       - fix/health-rag-gate-staging-20261204
+      - test/health-si-v2-hs01-hs04-20261207
     paths:
       - 'worker.js'
       - 'wrangler.toml'
