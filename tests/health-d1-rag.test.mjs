@@ -96,6 +96,7 @@ function makeDb(seed = [], seedEvents = []) {
               calls++;
               assert.match(sql, /approval_status = 'approved' AND rag_enabled = 1/);
               assert.ok(sql.includes("EXISTS (SELECT 1 FROM health_knowledge_review_events"));
+              assert.match(sql, /COALESCE\(evidence_level, ''\) <> 'review_only'/);
               const terms = values.slice(5, -1).filter((_, i) => i % 4 === 0).map(v => String(v).replaceAll("%", "").toLowerCase());
               const rows = [...records.values()].filter(row => {
                 const event = events.get(row.last_transition_id);
@@ -105,7 +106,8 @@ function makeDb(seed = [], seedEvents = []) {
                   event.knowledge_id === row.id && Number(event.record_version) === Number(row.version) &&
                   event.from_status === "needs_review" && event.to_status === "approved" && event.action === "approve" &&
                   event.actor_id === REVIEWER_ID && event.author_id === ADMIN_ID && Number(event.rag_enabled) === 1);
-                return row.approval_status === "approved" && row.rag_enabled === 1 && auditEligible &&
+                return row.approval_status === "approved" && row.rag_enabled === 1 &&
+                  row.evidence_level !== "review_only" && auditEligible &&
                   typeof row.review_due_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(row.review_due_at) &&
                   new Date(Date.parse(row.review_due_at)).toISOString().slice(0, 19) + "Z" === row.review_due_at &&
                   Date.parse(row.review_due_at) > Date.now() &&
@@ -395,4 +397,53 @@ test("RAG excludes expired, empty, null, and impossible review deadlines", async
   const result = await call(db, "/api/knowledge/search", { query: "fever" });
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.data.records.map(row => row.id), ["current"]);
+});
+
+// PR46 excludes review_only evidence even when approval and audit are valid
+test("PR46 excludes review_only evidence while retaining otherwise eligible verified evidence", async () => {
+  const makeEligible = (id, evidenceLevel, transitionId) => sample(id, {
+    evidence_level: evidenceLevel,
+    approval_status: "approved",
+    rag_enabled: 1,
+    created_by: ADMIN_ID,
+    reviewer: REVIEWER_ID,
+    approved_by: REVIEWER_ID,
+    approved_at: "2026-12-11T00:00:00Z",
+    review_action: "approve",
+    reviewed_by: REVIEWER_ID,
+    reviewed_at: "2026-12-11T00:00:00Z",
+    version: 2,
+    last_transition_id: transitionId
+  });
+
+  const verified = makeEligible("pr46-verified", "verified", "pr46-verified-approve");
+  const reviewOnly = makeEligible("pr46-review-only", "review_only", "pr46-review-only-approve");
+
+  const makeAudit = (id, transitionId) => ({
+    event_id: "event-" + id,
+    knowledge_id: id,
+    transition_id: transitionId,
+    record_version: 2,
+    from_status: "needs_review",
+    to_status: "approved",
+    action: "approve",
+    actor_id: REVIEWER_ID,
+    author_id: ADMIN_ID,
+    reason_code: "SOURCE_VERIFIED",
+    rag_enabled: 1
+  });
+
+  const db = makeDb(
+    [verified, reviewOnly],
+    [
+      makeAudit("pr46-verified", "pr46-verified-approve"),
+      makeAudit("pr46-review-only", "pr46-review-only-approve")
+    ]
+  );
+
+  const result = await call(db, "/api/knowledge/search", { query: "fever" });
+
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.data.records.map(row => row.id), ["pr46-verified"]);
+  assert.equal(result.data.records.some(row => row.evidence_level === "review_only"), false);
 });
