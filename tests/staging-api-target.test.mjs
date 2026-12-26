@@ -49,7 +49,7 @@ test("HEALTH staging deploy workflow preflights the exact D1/KV/rate-limit resou
   assert.match(workflow, /database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"/);
   assert.match(workflow, /id = "629eb30b9af743fe9d433e348c42149b"/);
   assert.match(workflow, /namespace_id = "2004"/);
-  assert.match(workflow, /crons = \["0 \*\/6 \* \* \*"]\]/);
+  assert.match(workflow, /crons = \["0 \*\/6 \* \* \*"/);
   assert.match(workflow, /grep -Fx 'binding = "AI"'/);
 });
 
