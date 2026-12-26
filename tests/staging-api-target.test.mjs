@@ -26,12 +26,14 @@ test("primary and explicit staging Wrangler configs both declare the required st
   }
 });
 
-test("HEALTH staging deploy is manual-only and pinned to isolated staging resources", async () => {
-  const { readFile } = await import("node:fs/promises");
+test("HEALTH staging deploy requires an explicit release marker and targets only staging", async () => {
   const workflow = await readFile(new URL("../.github/workflows/deploy-health-staging.yml", import.meta.url), "utf8");
   const config = await readFile(new URL("../wrangler.staging.toml", import.meta.url), "utf8");
-  assert.match(workflow, /workflow_dispatch:/);
-  assert.doesNotMatch(workflow, /^\s*push:/m);
+  const triggerBlock = workflow.split(/^permissions:\s*$/m, 1)[0];
+  assert.match(triggerBlock, /^on:\s*\n\s+push:\s*$/m);
+  assert.match(triggerBlock, /- fix\/health-si-integrated-staging-20261212/);
+  assert.match(triggerBlock, /^\s+workflow_dispatch:\s*$/m);
+  assert.match(workflow, /if: github\.event_name == 'workflow_dispatch' \|\| contains\(github\.event\.head_commit\.message, '\[deploy-staging\]'\)/);
   assert.match(workflow, /environment: staging/);
   assert.match(workflow, /wranglerVersion: "4\.173\.1"/);
   assert.match(workflow, /deploy --config wrangler\.staging\.toml/);
@@ -43,17 +45,15 @@ test("HEALTH staging deploy is manual-only and pinned to isolated staging resour
 });
 
 test("HEALTH staging deploy workflow preflights the exact D1/KV/rate-limit resources", async () => {
-  const { readFile } = await import("node:fs/promises");
   const workflow = await readFile(new URL("../.github/workflows/deploy-health-staging.yml", import.meta.url), "utf8");
   assert.match(workflow, /database_id = "54ea4dac-b6fd-4d21-a0fa-67c79d0d9693"/);
   assert.match(workflow, /id = "629eb30b9af743fe9d433e348c42149b"/);
   assert.match(workflow, /namespace_id = "2004"/);
-  assert.match(workflow, /crons = \["0 \*\/6 \* \* \*"\]/);
+  assert.match(workflow, /crons = \["0 \*\/6 \* \* \*"]\]/);
   assert.match(workflow, /grep -Fx 'binding = "AI"'/);
 });
 
 test("HEALTH Cloudflare account audit uses read-only token and read-only commands", async () => {
-  const { readFile } = await import("node:fs/promises");
   const workflow = await readFile(new URL("../.github/workflows/cloudflare-readonly-audit.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /push:/);
@@ -68,7 +68,6 @@ test("HEALTH Cloudflare account audit uses read-only token and read-only command
 });
 
 test("HEALTH live staging smoke uses strict failure handling and validates allowed and denied CORS", async () => {
-  const { readFile } = await import("node:fs/promises");
   const workflow = await readFile(new URL("../.github/workflows/health-live-staging-smoke.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /set -euo pipefail/);
